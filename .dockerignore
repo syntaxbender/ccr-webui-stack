@@ -1,0 +1,8 @@
+**
+!Dockerfile.*
+!media.py
+!video.py
+!speech.py
+!configure_webui.py
+!docker/
+!docker/webui-entrypoint.sh

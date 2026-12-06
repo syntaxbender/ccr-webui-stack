@@ -1,0 +1,395 @@
+import asyncio
+import json
+import os
+import re
+import secrets
+import sys
+from copy import deepcopy
+from hashlib import sha256
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+# This maintenance process uses the app's model and settings stores without issuing sessions.
+if not os.environ.get("WEBUI_SECRET_KEY"):
+    os.environ["WEBUI_SECRET_KEY"] = secrets.token_urlsafe(32)
+
+from open_webui.models.config import Config
+from open_webui.models.models import ModelForm, Models
+from open_webui.models.users import Users
+from open_webui.utils.images.connections import (
+    IMAGE_CONNECTIONS_CONFIG_KEY,
+    IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY,
+    IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
+    PUBLIC_ACCESS_GRANTS,
+    normalize_image_connection,
+)
+from open_webui.utils.videos.connections import (
+    VIDEO_CONNECTIONS_CONFIG_KEY,
+    VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
+    normalize_video_connection,
+)
+
+
+MODEL_ID = "ccr-gpt-6.2-sol"
+BASE_MODEL = "Codex API/gpt-6.2-sol"
+DEFAULT_FEATURES = ["web_search", "image_generation", "video_generation", "code_interpreter"]
+PYODIDE_IMAGE_OUTPUT = (
+    "Browser Python image output: display_file accepts uploaded file IDs and terminal paths. Files under "
+    "/mnt/uploads/ belong to the Pyodide file browser. To show a PNG created there in the chat, use execute_code "
+    "to read it and print a single line beginning with data:image/png;base64, followed by the base64 bytes. "
+    "Show the Markdown image returned by that tool. For other downloadable Pyodide outputs, direct the user to "
+    "the Files tab. The image generation and editing tools deliver exact pixel sizes and already attach their results."
+)
+IMAGE_CONNECTION_ID = "ccr-codex-image"
+VIDEO_CONNECTION_ID = "ccr-codex-storyboard"
+IMAGE_MODEL = os.environ.get("CCR_IMAGE_MODEL", "gpt-image-2")
+VIDEO_MODEL = os.environ.get("CCR_VIDEO_MODEL", "ccr-storyboard-video")
+TOOLS_URL = os.environ.get("CCR_TOOLS_URL", "http://ccr-media:8080/v1").rstrip("/")
+CHAT_API_URL = os.environ.get("CCR_CHAT_API_URL", "http://ccr-gateway:8080/v1").rstrip("/")
+EFFORTS = {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra High",
+    "max": "Max",
+}
+PRESETS = {
+    "ccr-research": (
+        "Araştırma",
+        "For research requests, investigate in multiple focused steps. Use live web search for current "
+        "or external facts, follow important links when possible, prefer primary sources, and check "
+        "important claims against independent evidence. Distinguish directly read sources from search "
+        "snippets. Cite specific sources near the claims. Report uncertainty and conflicting findings. "
+        "Use the user's language and adapt the extent of research to the question.",
+    ),
+    "ccr-study": (
+        "Çalışma Modu",
+        "Tutor in the user's language. Ask about their goal or current understanding when useful. "
+        "Use incremental hints, short exercises and feedback before giving away solutions, and "
+        "provide a complete explanation when requested. Adjust the pace and difficulty as they learn. "
+        "Use attached material, calculations or visuals when they help.",
+    ),
+}
+
+
+async def save_model(model, existing, admin_id, message):
+    if existing and model == existing.model_dump():
+        return
+    model_id = model["id"]
+    # Catalog IDs are opaque and can contain spaces, unlike editable workspace aliases.
+    if model.get("base_model_id") is None and any(char.isspace() for char in model_id):
+        form = ModelForm(**{**model, "id": "provider-catalog-model"}, commit_message=message)
+        form = form.model_copy(update={"id": model_id})
+    else:
+        form = ModelForm(**model, commit_message=message)
+    if existing:
+        saved = await Models.update_model_by_id(form.id, form, user_id=admin_id)
+    else:
+        saved = await Models.insert_new_model(form, admin_id)
+    if not saved:
+        raise RuntimeError(f"Could not save model {model_id!r}.")
+
+
+async def read_catalog(key):
+    request = Request(f"{CHAT_API_URL}/models", headers={"Authorization": f"Bearer {key}"})
+
+    def read_catalog():
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)["data"]
+
+    catalog = await asyncio.to_thread(read_catalog)
+    models = {
+        item["id"]: item for item in catalog
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+        and 0 < len(item["id"]) <= 200 and item["id"].isprintable()
+    }
+    if BASE_MODEL not in models:
+        raise SystemExit("The CCR catalog does not include the configured Sol model.")
+    return models
+
+
+def catalog_preset_id(base_id):
+    slug = base_id.rsplit("/", 1)[-1]
+    if base_id.startswith("Codex API/") and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", slug):
+        return f"ccr-{slug}"
+    return f"ccr-provider-{sha256(base_id.encode()).hexdigest()[:20]}"
+
+
+def catalog_model_name(item):
+    display_name = item.get("display_name")
+    if isinstance(display_name, str) and display_name.strip():
+        return display_name.strip().removesuffix(" (CCR)")
+    slug = item["id"].rsplit("/", 1)[-1]
+    match = re.fullmatch(r"gpt-([0-9]+(?:\.[0-9]+)*)(?:-([a-z][a-z0-9-]*))?", slug)
+    if match:
+        version, family = match.groups()
+        return f"GPT-{version} {family.replace('-', ' ').title()}".strip() if family else f"GPT-{version}"
+    return slug
+
+
+def add_effort_control(model, efforts):
+    if efforts:
+        model["params"].setdefault("model_controls", {}).setdefault("effort", {
+            "label": "Reasoning effort",
+            "options": {key: {"label": EFFORTS[key], "params": {"reasoning": {"effort": key}}} for key in efforts},
+        })
+
+
+def add_web_search(model):
+    if model["params"].get("custom_params") is None:
+        model["params"]["custom_params"] = {}
+    custom = model["params"]["custom_params"]
+    tools = custom.get("tools") or []
+    if isinstance(tools, str):
+        tools = json.loads(tools)
+    if not isinstance(tools, list) or any(not isinstance(tool, dict) for tool in tools):
+        raise SystemExit("Existing custom tools must be a JSON array of tool objects.")
+    if not any(tool.get("type") == "web_search" for tool in tools):
+        custom["tools"] = [*tools, {"type": "web_search"}]
+
+
+def setup_browser_model(model, item):
+    model["params"].setdefault("function_calling", "native")
+    supported = {
+        level["effort"] for level in (item.get("supported_reasoning_levels") or [])
+        if isinstance(level, dict) and isinstance(level.get("effort"), str)
+    }
+    add_effort_control(model, [effort for effort in EFFORTS if effort in supported])
+    add_web_search(model)
+    prompt = model["params"].get("system") or ""
+    if PYODIDE_IMAGE_OUTPUT not in prompt:
+        model["params"]["system"] = "\n\n".join(filter(None, (prompt, PYODIDE_IMAGE_OUTPUT)))
+    metadata = model["meta"]
+    if metadata.get("capabilities") is None:
+        metadata["capabilities"] = {}
+    for capability in ("builtin_tools", "vision", "file_upload", *DEFAULT_FEATURES):
+        metadata["capabilities"].setdefault(capability, True)
+    if metadata.get("builtinTools") is None:
+        metadata["builtinTools"] = {}
+    metadata["builtinTools"].setdefault("visualizations", True)
+    metadata.setdefault("defaultFeatureIds", list(DEFAULT_FEATURES))
+
+
+def remove_unsupported_ultra(model):
+    effort = model.get("params", {}).get("model_controls", {}).get("effort", {})
+    options = effort.get("options", {})
+    if "max" not in options or options.get("ultra", {}).get("params") != {"reasoning": {"effort": "ultra"}}:
+        return False
+    del options["ultra"]
+    if effort.get("default") == "ultra":
+        effort["default"] = "max"
+    return True
+
+
+async def migrate_effort_choices(model_ids):
+    if not model_ids:
+        return
+    for user in (await Users.get_users())["users"]:
+        params = deepcopy(((user.settings.ui or {}) if user.settings else {}).get("params") or {})
+        choices = params.get("model_controls") or {}
+        changed = False
+        for model_id in model_ids:
+            selection = choices.get(model_id) or {}
+            if selection.get("effort") == "ultra":
+                selection["effort"] = "max"
+                changed = True
+        if changed:
+            await Users.update_user_settings_by_id(user.id, {"ui": {"params": params}})
+
+
+async def configure_catalog(key, admin_id):
+    catalog = await read_catalog(key)
+    base_updates = []
+    preset_updates = []
+    default_preset = None
+    for base_id, item in catalog.items():
+        existing = await Models.get_model_by_id(base_id)
+        if existing and existing.base_model_id is not None:
+            raise SystemExit(f"The catalog entry {base_id!r} conflicts with a workspace alias.")
+        base = existing.model_dump() if existing else {
+            "id": base_id, "name": base_id, "meta": {}, "params": {}, "access_grants": PUBLIC_ACCESS_GRANTS,
+        }
+        if base["name"] == base_id:
+            base["name"] = catalog_model_name(item)
+        setup_browser_model(base, item)
+        preset_id = catalog_preset_id(base_id)
+        previous = await Models.get_model_by_id(preset_id)
+        if previous:
+            if previous.base_model_id != base_id:
+                raise SystemExit(f"The preset {preset_id!r} already points to another provider model.")
+            preset = previous.model_dump()
+            preset["name"] = preset["name"].removesuffix(" (CCR)")
+            if preset_id == MODEL_ID and "defaultFeatureIds" not in preset["meta"] and not preset["access_grants"]:
+                # The original shared Sol preset predated explicit access grants.
+                preset["access_grants"] = base["access_grants"]
+        else:
+            preset = deepcopy({field: base[field] for field in ("name", "meta", "params", "access_grants")})
+            preset.update(id=preset_id, base_model_id=base_id)
+            preset["meta"].pop("hidden", None)
+        setup_browser_model(preset, item)
+        if base_id == BASE_MODEL:
+            default_preset = preset
+        base["meta"]["hidden"] = True
+        base_updates.append((base, existing))
+        preset_updates.append((preset, previous))
+
+    for model_id, (name, system) in PRESETS.items():
+        existing = await Models.get_model_by_id(model_id)
+        if existing:
+            if existing.base_model_id != BASE_MODEL:
+                raise SystemExit(f"The preset {model_id!r} already points to another provider model.")
+            preset = existing.model_dump()
+            preset["name"] = preset["name"].removesuffix(" (CCR)")
+        else:
+            preset = deepcopy({field: default_preset[field] for field in ("meta", "params", "base_model_id", "access_grants")})
+            preset.update(id=model_id, name=name)
+            preset["meta"].pop("hidden", None)
+            preset["params"]["system"] = system
+        setup_browser_model(preset, catalog[BASE_MODEL])
+        preset_updates.append((preset, existing))
+
+    updates = preset_updates + base_updates
+    await migrate_effort_choices([model["id"] for model, _ in updates if remove_unsupported_ultra(model)])
+    for model, existing in updates:
+        await save_model(model, existing, admin_id, "Configure CCR catalog and browser tools")
+    selected = await Config.get("ui.default_models") or ""
+    aliases = {base_id: catalog_preset_id(base_id) for base_id in catalog}
+    aliases.update({base_id.removeprefix("Codex API/"): aliases[base_id] for base_id in catalog if base_id.startswith("Codex API/")})
+    model_ids = [model_id.strip() for model_id in selected.split(",") if model_id.strip()]
+    selected_presets = ",".join(dict.fromkeys(aliases.get(model_id, model_id) for model_id in model_ids)) or MODEL_ID
+    if selected_presets != selected:
+        await Config.upsert({"ui.default_models": selected_presets})
+    return len(catalog)
+
+
+async def configure(enable_video=False, enable_web_search=False, browser_features=False):
+    admin = await Users.get_super_admin_user()
+    if not admin:
+        raise SystemExit("Create the Open WebUI administrator before configuring the model.")
+    key = Path("/run/secrets/ccr_client_key").read_text().strip()
+    if not key:
+        raise SystemExit("The CCR client key is empty.")
+
+    if browser_features:
+        await configure_catalog(key, admin.id)
+    else:
+        existing = await Models.get_model_by_id(MODEL_ID)
+        if existing and existing.base_model_id != BASE_MODEL:
+            raise SystemExit("The requested model preset already points to another provider.")
+        model = existing.model_dump() if existing else {
+            "id": MODEL_ID, "base_model_id": BASE_MODEL, "name": "GPT-6.2 Sol", "params": {}, "meta": {},
+            "access_grants": PUBLIC_ACCESS_GRANTS,
+        }
+        add_effort_control(model, EFFORTS)
+        if enable_web_search:
+            add_web_search(model)
+        if model["meta"].get("capabilities") is None:
+            model["meta"]["capabilities"] = {}
+        model["meta"]["capabilities"].setdefault("image_generation", True)
+        if enable_video:
+            model["meta"]["capabilities"].setdefault("video_generation", True)
+        await migrate_effort_choices([MODEL_ID] if remove_unsupported_ultra(model) else [])
+        await save_model(model, existing, admin.id, "Configure CCR chat tools and model controls")
+
+    connections = await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
+    if not any(connection.get("id") == IMAGE_CONNECTION_ID for connection in connections):
+        connections.append(normalize_image_connection({
+            "id": IMAGE_CONNECTION_ID,
+            "name": "CCR / Codex Images",
+            "type": "openai",
+            "url": TOOLS_URL,
+            "key": key,
+            "config": {
+                "model_ids": [IMAGE_MODEL],
+                "size": "auto",
+                "edit_size": "auto",
+                "capabilities": {"image_generation": True, "image_edit": browser_features},
+                "access_grants": PUBLIC_ACCESS_GRANTS,
+            },
+        }))
+    for connection in connections:
+        if browser_features and connection.get("id") == IMAGE_CONNECTION_ID:
+            config = connection["config"]
+            if not config.get("capabilities", {}).get("image_edit"):
+                if config.get("size") in (None, "", "1024x1024"):
+                    config["size"] = "auto"
+                config["edit_size"] = config.get("edit_size") or "auto"
+                config.setdefault("capabilities", {})["image_edit"] = True
+    updates = {IMAGE_CONNECTIONS_CONFIG_KEY: connections, "image_generation.enable": True}
+    if not await Config.get(IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY):
+        updates[IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
+    if browser_features and not await Config.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY):
+        updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
+    if enable_video:
+        videos = await Config.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
+        if not any(connection.get("id") == VIDEO_CONNECTION_ID for connection in videos):
+            videos.append(normalize_video_connection({
+                "id": VIDEO_CONNECTION_ID,
+                "name": "CCR Storyboard Video",
+                "type": "openai",
+                "url": TOOLS_URL,
+                "key": key,
+                "config": {
+                    "model_ids": [VIDEO_MODEL],
+                    "access_grants": PUBLIC_ACCESS_GRANTS,
+                },
+            }))
+        updates.update({VIDEO_CONNECTIONS_CONFIG_KEY: videos, "video_generation.enable": True})
+        if not await Config.get(VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY):
+            updates[VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{VIDEO_CONNECTION_ID}:{VIDEO_MODEL}"
+    if browser_features:
+        updates.update({
+            "images.edit.enable": True,
+            "automations.enable": True,
+            "subagents.enable": True,
+            "chat.tool_permissions.enable": True,
+        })
+        if not await Config.get("web.search.enable"):
+            updates.update({
+                "web.search.enable": True,
+                "web.search.engine": "external",
+                "web.search.external_web_search_url": f"{TOOLS_URL}/search",
+                "web.search.external_web_search_api_key": key,
+            })
+        if not await Config.get("audio.tts.engine"):
+            updates.update({
+                "audio.tts.engine": "openai",
+                "audio.tts.openai.api_base_url": TOOLS_URL,
+                "audio.tts.openai.api_key": key,
+                "audio.tts.model": "piper",
+                "audio.tts.voice": os.environ.get("CCR_TTS_VOICE", "tr_TR-dfki-medium"),
+            })
+        permissions = await Config.get("user.permissions") or {}
+        permissions.setdefault("features", {}).update(video_generation=True, automations=True)
+        permissions.setdefault("workspace", {}).update(models=True, knowledge=True, prompts=True)
+        updates["user.permissions"] = permissions
+    if await Config.get("ui.default_models") in (None, "", BASE_MODEL):
+        updates["ui.default_models"] = MODEL_ID
+    await Config.upsert(updates)
+    media = "image and storyboard video connections" if enable_video else "image connection"
+    search = ", live web search" if enable_web_search else ""
+    target = "the CCR catalog" if browser_features else "the GPT-6.2 Sol effort control"
+    print(f"Configured {target}{search} and the CCR {media}.")
+
+
+async def sync_catalog():
+    admin = await Users.get_super_admin_user()
+    if not admin:
+        raise SystemExit("Create the Open WebUI administrator before registering the catalog.")
+    key = Path("/run/secrets/ccr_client_key").read_text().strip()
+    if not key:
+        raise SystemExit("The CCR client key is empty.")
+    count = await configure_catalog(key, admin.id)
+    print(f"Configured {count} CCR catalog models and {len(PRESETS)} workflow presets.")
+
+
+if __name__ == "__main__":
+    if "--sync-catalog" in sys.argv:
+        asyncio.run(sync_catalog())
+    else:
+        browser_features = "--browser-features" in sys.argv
+        asyncio.run(configure(
+            enable_video=browser_features or "--video" in sys.argv,
+            enable_web_search=browser_features or "--web-search" in sys.argv,
+            browser_features=browser_features,
+        ))

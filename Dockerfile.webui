@@ -1,0 +1,17 @@
+FROM ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22
+
+LABEL org.opencontainers.image.source="https://github.com/syntaxbender/ccr-webui-stack"
+ENV WEBUI_URL=http://127.0.0.1:3090 \
+    WEBUI_SECRET_KEY_FILE=/app/backend/data/.webui_secret_key \
+    CORS_ALLOW_ORIGIN="http://127.0.0.1:3090;http://localhost:3090" \
+    ENABLE_SIGNUP=false \
+    ENABLE_OLLAMA_API=false \
+    OPENAI_API_BASE_URLS=http://ccr-gateway:8080/v1 \
+    OPENAI_API_CONFIGS='{"0":{"enable":true,"api_type":"responses"}}' \
+    DEFAULT_MODELS=ccr-gpt-6.2-sol \
+    BYPASS_MODEL_ACCESS_CONTROL=false \
+    RAG_EMBEDDING_MODEL_AUTO_UPDATE=false
+COPY configure_webui.py /opt/ccr-webui/configure_webui.py
+COPY --chmod=0755 docker/webui-entrypoint.sh /opt/ccr-webui/start
+ENTRYPOINT ["/opt/ccr-webui/start"]
+CMD ["bash", "start.sh"]

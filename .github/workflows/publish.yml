@@ -1,0 +1,64 @@
+name: Build and publish OCI images
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build all three images
+        run: |
+          set -euo pipefail
+          for service in ccr webui media; do
+            docker build --platform linux/amd64 -f "Dockerfile.$service" -t "ccr-build-$service" .
+          done
+      - name: Test video recovery and media runtime
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint python \
+            -e PYTHONPATH=/opt/ccr-media -v "$PWD/tests:/tests:ro" ccr-build-media \
+            -m unittest discover -s /tests -v
+          docker run --rm --network none --entrypoint python ccr-build-media \
+            -c 'from piper import PiperVoice, SynthesisConfig; from speech import speak; assert callable(speak)'
+      - name: Verify WebUI bootstrap files
+        run: |
+          docker run --rm --network none --entrypoint sh ccr-build-webui -ec \
+            'test -x /opt/ccr-webui/start && python -m py_compile /opt/ccr-webui/configure_webui.py'
+      - name: Publish SHA and latest to GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for service in ccr webui media; do
+            image="$prefix-$service"
+            docker tag "ccr-build-$service" "$image:sha-$GITHUB_SHA"
+            docker push "$image:sha-$GITHUB_SHA"
+          done
+          main_sha=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            printf '%s\n' 'A newer commit is on main. Leaving latest unchanged.'
+            exit 0
+          fi
+          for service in ccr webui media; do
+            image="$prefix-$service"
+            docker tag "$image:sha-$GITHUB_SHA" "$image:latest"
+            docker push "$image:latest"
+          done

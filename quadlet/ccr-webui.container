@@ -1,0 +1,27 @@
+[Unit]
+Description=Open WebUI with CCR
+Wants=ccr-router.service ccr-media.service
+After=ccr-router.service ccr-media.service
+
+[Container]
+ContainerName=ccr-webui
+Image=ghcr.io/syntaxbender/ccr-webui-stack-webui:latest
+AutoUpdate=registry
+Network=ccr-stack.network
+PublishPort=127.0.0.1:3090:8080
+EnvironmentFile=%h/.config/ccr-webui-stack/webui.env
+Secret=ccr_client_key,type=mount,mode=0400
+Volume=ccr-webui-data.volume:/app/backend/data
+LogDriver=journald
+Notify=healthy
+HealthInterval=15s
+HealthStartPeriod=120s
+StopTimeout=30
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
