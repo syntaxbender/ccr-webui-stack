@@ -12,7 +12,7 @@ NetworkAlias=ccr-media
 UserNS=keep-id:uid=1000,gid=1000
 EnvironmentFile=%h/.config/ccr-webui-stack/media.env
 EnvironmentFile=%h/.config/ccr-webui-stack/ccr-client.env
-Volume=ccr-media-data.volume:/var/lib/ccr-media
+Volume=ccr-media-data:/var/lib/ccr-media
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,nodev,size=256m
 LogDriver=journald
@@ -20,6 +20,7 @@ Notify=healthy
 StopTimeout=30
 
 [Service]
+ExecStartPre=/usr/bin/podman volume exists ccr-media-data
 Restart=always
 RestartSec=5
 TimeoutStartSec=300

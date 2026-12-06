@@ -9,12 +9,13 @@ Network=ccr-stack.network
 NetworkAlias=ccr-gateway
 PublishPort=127.0.0.1:3458:8080
 EnvironmentFile=%h/.config/ccr-webui-stack/ccr.env
-Volume=ccr-router-data.volume:/data
+Volume=ccr-data:/data
 LogDriver=journald
 Notify=healthy
 StopTimeout=30
 
 [Service]
+ExecStartPre=/usr/bin/podman volume exists ccr-data
 Restart=always
 RestartSec=5
 TimeoutStartSec=300
