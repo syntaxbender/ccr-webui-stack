@@ -52,29 +52,36 @@ Gereksinimler Linux `amd64`, cgroup v2, Quadlet destekli Podman 5.x ve rootless 
 sudo loginctl enable-linger ccrstack
 ```
 
-Kalan komutları servis hesabının oturumunda yürüt. Üç `.env` dosyasını sunucuda elle oluştur. Boş dosyalar varsayılanlarla çalışır. WebUI adresi veya köprü ayarlarını değiştireceksen ilgili dosyaya yalnız o servisin değişkenlerini yaz. Medya değişkenleri [özellik kılavuzunda](README.md#docker-üzerinden-yönetilen-ayarlar) listelenir.
+Kalan komutları servis hesabının oturumunda yürüt. `ccr.env`, `webui.env` ve `media.env` dosyaları servise özgü ayarları taşır. Bu üç dosya boşken varsayılanlar kullanılır. Ortak bağlantı anahtarı `ccr-client.env` üzerinden WebUI ve medya servislerine verilir. Bu dosyaları sunucuda oluştur. Medya değişkenleri [özellik kılavuzunda](README.md#docker-üzerinden-yönetilen-ayarlar) listelenir.
 
 ```sh
 umask 077
 mkdir -p "$HOME/.config/ccr-webui-stack" "$HOME/.config/containers/systemd"
 touch "$HOME/.config/ccr-webui-stack/ccr.env" \
       "$HOME/.config/ccr-webui-stack/webui.env" \
-      "$HOME/.config/ccr-webui-stack/media.env"
+      "$HOME/.config/ccr-webui-stack/media.env" \
+      "$HOME/.config/ccr-webui-stack/ccr-client.env"
 chmod 600 "$HOME/.config/ccr-webui-stack/"*.env
 ```
 
-WebUI ve medya, CCR’de oluşturduğun istemci anahtarını aynı `ccr_client_key` adlı Podman secret üzerinden alır. Anahtarın bulunduğu sunucudaki özel dosyanın yolunu aşağıdaki örneğe ver.
-
-```sh
-podman secret create ccr_client_key /path/to/private/ccr-api.key
-```
-
-Quadlet tanımlarını yükle. İlk kez çalıştırıyorsan CCR ve WebUI ayarları kendi servislerinin kullanıcı arayüzünde oluşturulur. Taşınan hacimler mevcut ayarları getirir.
+Quadlet tanımlarını yükle ve önce CCR’yi başlat. Taşınan hacimler mevcut ayarları getirir.
 
 ```sh
 install -m 0644 quadlet/*.container quadlet/*.network quadlet/*.volume \
   "$HOME/.config/containers/systemd/"
 systemctl --user daemon-reload
+systemctl --user start ccr-router.service
+```
+
+CCR arayüzünde bir istemci anahtarı oluştur veya önceki anahtarın değerini kullan. Sunucudaki `~/.config/ccr-webui-stack/ccr-client.env` dosyasına aşağıdaki biçimde tek satır ekle.
+
+```dotenv
+CCR_CLIENT_KEY=CCR_ARAYUZUNDEN_KOPYALANAN_ANAHTAR
+```
+
+WebUI’yi başlat. WebUI, medya servisini bağımlılığı olarak başlatır.
+
+```sh
 systemctl --user start ccr-webui.service
 ```
 
@@ -83,6 +90,14 @@ WebUI `127.0.0.1:3090`, CCR `127.0.0.1:3458` üzerinden dinler. Temiz WebUI kuru
 ```sh
 podman exec ccr-webui sh -ec 'python - --browser-features < /opt/ccr-webui/configure_webui.py'
 ```
+
+Anahtarı yenilediğinde `ccr-client.env` içindeki değeri değiştir ve iki servisi yeniden başlat. WebUI açılışta aynı CCR adreslerine bağlı sohbet, görsel, video, web araması ve seslendirme ayarlarını günceller. Kullanıcılar, sohbetler, model önayarları ve diğer sağlayıcı bağlantıları kendi kayıtlarında kalır.
+
+```sh
+systemctl --user restart ccr-media.service ccr-webui.service
+```
+
+Eski Quadlet tanımlarından geçiyorsan önce ortak ENV dosyasını hazırla, yeni tanımları yükle ve `systemctl --user daemon-reload` çalıştır. Ardından iki servisi yeniden başlat.
 
 ## Otomatik güncelleme ve servis logları
 

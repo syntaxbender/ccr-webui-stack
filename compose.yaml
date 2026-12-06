@@ -2,11 +2,15 @@ name: ccr-chat
 
 services:
   webui:
-    image: ghcr.io/open-webui/open-webui:v0.13.5
+    image: local/ccr-webui:0.13.5
+    build:
+      context: .
+      dockerfile: Dockerfile.webui
     restart: unless-stopped
     ports:
       - "127.0.0.1:3090:8080"
     environment:
+      CCR_CLIENT_KEY: ${CCR_CLIENT_KEY:?Set CCR_CLIENT_KEY in the local Compose .env file}
       WEBUI_URL: http://127.0.0.1:3090
       WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
       CORS_ALLOW_ORIGIN: http://127.0.0.1:3090;http://localhost:3090
@@ -20,18 +24,8 @@ services:
       CCR_IMAGE_MODEL: ${CCR_IMAGE_MODEL:-gpt-image-2}
       CCR_VIDEO_MODEL: ${CCR_VIDEO_MODEL:-ccr-storyboard-video}
       CCR_TTS_VOICE: ${CCR_TTS_VOICE:-tr_TR-dfki-medium}
-    command:
-      - bash
-      - -ec
-      - |
-        umask 077
-        export OPENAI_API_KEYS="$$(cat /run/secrets/ccr_client_key)"
-        test -n "$$OPENAI_API_KEYS"
-        exec bash start.sh
     volumes:
       - webui-data:/app/backend/data
-    secrets:
-      - ccr_client_key
     networks:
       - ccr-chat
 
@@ -45,6 +39,7 @@ services:
     read_only: true
     command: ["python", "-u", "/opt/ccr-media/media.py"]
     environment:
+      CCR_CLIENT_KEY: ${CCR_CLIENT_KEY:?Set CCR_CLIENT_KEY in the local Compose .env file}
       CCR_MEDIA_CHAT_MODEL: ${CCR_MEDIA_CHAT_MODEL:-gpt-6.2-sol}
       CCR_SEARCH_MODEL: ${CCR_SEARCH_MODEL:-${CCR_MEDIA_CHAT_MODEL:-gpt-6.2-sol}}
       CCR_IMAGE_MODEL: ${CCR_IMAGE_MODEL:-gpt-image-2}
@@ -64,14 +59,8 @@ services:
       - media-data:/var/lib/ccr-media
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=256m
-    secrets:
-      - ccr_client_key
     networks:
       - ccr-chat
-
-secrets:
-  ccr_client_key:
-    file: ${CODEX_HOME:-${HOME}/.codex}/ccr-api.key
 
 volumes:
   webui-data:

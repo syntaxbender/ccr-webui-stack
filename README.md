@@ -132,6 +132,8 @@ Bir CSV yükledikten sonra kullanabileceğin örnek istek
 
 Günlük değişikliklerde WebUI’deki ayarları kullan. Aşağıdaki değişkenler Compose `.env` üzerinden altyapı varsayılanlarını değiştirir. Panelde kaydedilen istek/bağlantı ayarları servis varsayılanlarından önce gelir.
 
+Compose ile çalıştırırken, CCR arayüzünde oluşturduğun istemci anahtarını yerel `.env` içindeki `CCR_CLIENT_KEY` değişkenine ver. WebUI ve medya bu değeri paylaşır. Rootless Podman aynı değişkeni sunucudaki [ortak ENV dosyasından](DEPLOY.md#sunucuyu-hazırla) yükler.
+
 | Değişken | Varsayılan |
 | --- | --- |
 | `CCR_MEDIA_CHAT_MODEL`, `CCR_SEARCH_MODEL` | `gpt-6.2-sol`, medya modelini izle |

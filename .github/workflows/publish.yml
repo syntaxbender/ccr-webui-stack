@@ -49,6 +49,9 @@ jobs:
         run: |
           docker run --rm --network none --entrypoint sh ccr-build-webui -ec \
             'test -x /opt/ccr-webui/start && python -m py_compile /opt/ccr-webui/configure_webui.py'
+          docker run --rm --network none --entrypoint python \
+            -e PYTHONPATH=/app/backend:/opt/ccr-webui -v "$PWD/tests:/tests:ro" ccr-build-webui \
+            /tests/webui_runtime_key.py
       - name: Publish SHA and latest to GHCR
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

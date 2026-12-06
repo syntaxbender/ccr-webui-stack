@@ -11,7 +11,7 @@ Network=ccr-stack.network
 NetworkAlias=ccr-media
 UserNS=keep-id:uid=1000,gid=1000
 EnvironmentFile=%h/.config/ccr-webui-stack/media.env
-Secret=ccr_client_key,type=mount,uid=1000,gid=1000,mode=0400
+EnvironmentFile=%h/.config/ccr-webui-stack/ccr-client.env
 Volume=ccr-media-data.volume:/var/lib/ccr-media
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,nodev,size=256m

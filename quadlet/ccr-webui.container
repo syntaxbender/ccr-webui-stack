@@ -10,7 +10,7 @@ AutoUpdate=registry
 Network=ccr-stack.network
 PublishPort=127.0.0.1:3090:8080
 EnvironmentFile=%h/.config/ccr-webui-stack/webui.env
-Secret=ccr_client_key,type=mount,mode=0400
+EnvironmentFile=%h/.config/ccr-webui-stack/ccr-client.env
 Volume=ccr-webui-data.volume:/app/backend/data
 LogDriver=journald
 Notify=healthy

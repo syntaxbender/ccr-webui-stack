@@ -22,7 +22,7 @@ from speech import available_voices, prepare_voices, speak
 from video import VIDEO_MODEL, VideoOptions, VideoQueue, video_dimensions
 
 
-CCR_KEY = Path("/run/secrets/ccr_client_key").read_text().strip()
+CCR_KEY = os.environ.get("CCR_CLIENT_KEY", "").strip()
 CHAT_MODEL = os.environ.get("CCR_MEDIA_CHAT_MODEL", "gpt-6.2-sol")
 IMAGE_MODEL = os.environ.get("CCR_IMAGE_MODEL", "gpt-image-2")
 SEARCH_MODEL = os.environ.get("CCR_SEARCH_MODEL", CHAT_MODEL)
@@ -457,7 +457,7 @@ class MediaHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if not CCR_KEY:
-        raise SystemExit("The CCR client key is empty.")
+        raise SystemExit("Set CCR_CLIENT_KEY in the runtime environment.")
     state = os.environ.get("CCR_MEDIA_STATE_DIR")
     VIDEOS = VideoQueue(Path(state) / "videos" if state else None)
     VIDEOS.resume(generate_image)

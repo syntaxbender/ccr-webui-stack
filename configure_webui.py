@@ -9,9 +9,10 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-# This maintenance process uses the app's model and settings stores without issuing sessions.
-if not os.environ.get("WEBUI_SECRET_KEY"):
-    os.environ["WEBUI_SECRET_KEY"] = secrets.token_urlsafe(32)
+# Reuse the application's local key for maintenance on an existing WebUI volume.
+if not os.environ.get("WEBUI_SECRET_KEY") and not os.environ.get("WEBUI_JWT_SECRET_KEY"):
+    key_file = Path(os.environ.get("WEBUI_SECRET_KEY_FILE", ".webui_secret_key"))
+    os.environ["WEBUI_SECRET_KEY"] = key_file.read_text().strip() if key_file.is_file() else secrets.token_urlsafe(32)
 
 from open_webui.models.config import Config
 from open_webui.models.models import ModelForm, Models
@@ -262,13 +263,60 @@ async def configure_catalog(key, admin_id):
     return len(catalog)
 
 
+def runtime_key():
+    key = os.environ.get("CCR_CLIENT_KEY", "").strip()
+    if not key:
+        raise SystemExit("Set CCR_CLIENT_KEY in the runtime environment.")
+    return key
+
+
+async def sync_runtime_key():
+    key = runtime_key()
+    settings = await Config.get_many(
+        "openai.api_base_urls", "openai.api_keys",
+        IMAGE_CONNECTIONS_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY,
+        "web.search.engine", "web.search.external_web_search_url", "web.search.external_web_search_api_key",
+        "audio.tts.engine", "audio.tts.openai.api_base_url", "audio.tts.openai.api_key",
+    )
+    updates = {}
+    keys = list(settings.get("openai.api_keys") or [])
+    for index, url in enumerate(settings.get("openai.api_base_urls") or []):
+        if isinstance(url, str) and url.rstrip("/") == CHAT_API_URL:
+            keys.extend([""] * max(0, index + 1 - len(keys)))
+            keys[index] = key
+            break
+    if keys != (settings.get("openai.api_keys") or []):
+        updates["openai.api_keys"] = keys
+
+    for setting in (IMAGE_CONNECTIONS_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY):
+        connections = settings.get(setting) or []
+        for connection in connections:
+            if (
+                connection.get("type", "openai") == "openai"
+                and (connection.get("url") or "").rstrip("/") == TOOLS_URL
+                and connection.get("key") != key
+            ):
+                connection["key"] = key
+                updates[setting] = connections
+
+    for engine_setting, engine, url_setting, url, key_setting in (
+        ("web.search.engine", "external", "web.search.external_web_search_url", f"{TOOLS_URL}/search",
+         "web.search.external_web_search_api_key"),
+        ("audio.tts.engine", "openai", "audio.tts.openai.api_base_url", TOOLS_URL, "audio.tts.openai.api_key"),
+    ):
+        if settings.get(engine_setting) == engine and (settings.get(url_setting) or "").rstrip("/") == url:
+            if settings.get(key_setting) != key:
+                updates[key_setting] = key
+
+    if updates:
+        await Config.upsert(updates)
+
+
 async def configure(enable_video=False, enable_web_search=False, browser_features=False):
     admin = await Users.get_super_admin_user()
     if not admin:
         raise SystemExit("Create the Open WebUI administrator before configuring the model.")
-    key = Path("/run/secrets/ccr_client_key").read_text().strip()
-    if not key:
-        raise SystemExit("The CCR client key is empty.")
+    key = runtime_key()
 
     if browser_features:
         await configure_catalog(key, admin.id)
@@ -376,15 +424,14 @@ async def sync_catalog():
     admin = await Users.get_super_admin_user()
     if not admin:
         raise SystemExit("Create the Open WebUI administrator before registering the catalog.")
-    key = Path("/run/secrets/ccr_client_key").read_text().strip()
-    if not key:
-        raise SystemExit("The CCR client key is empty.")
-    count = await configure_catalog(key, admin.id)
+    count = await configure_catalog(runtime_key(), admin.id)
     print(f"Configured {count} CCR catalog models and {len(PRESETS)} workflow presets.")
 
 
 if __name__ == "__main__":
-    if "--sync-catalog" in sys.argv:
+    if "--sync-runtime-key" in sys.argv:
+        asyncio.run(sync_runtime_key())
+    elif "--sync-catalog" in sys.argv:
         asyncio.run(sync_catalog())
     else:
         browser_features = "--browser-features" in sys.argv
