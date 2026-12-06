@@ -21,6 +21,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Authenticate with GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin; then
+            printf '%s\n' '::error title=GHCR login failed::The workflow token could not authenticate to ghcr.io.'
+            exit 1
+          fi
       - name: Build all three images
         run: |
           set -euo pipefail
@@ -41,16 +51,26 @@ jobs:
             'test -x /opt/ccr-webui/start && python -m py_compile /opt/ccr-webui/configure_webui.py'
       - name: Publish SHA and latest to GHCR
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          push_image() {
+            local image=$1 push_log
+            push_log=$(mktemp)
+            if docker push "$image" 2>&1 | tee "$push_log"; then
+              rm -f "$push_log"
+              return
+            fi
+            local detail
+            detail=$(awk '/denied|unauthorized|forbidden|not allowed|too large|Error|error|failed/ {line=$0} END {print line}' "$push_log")
+            rm -f "$push_log"
+            printf '::error title=GHCR push failed (%s)::%s\n' "$image" "${detail:-No registry error detail was returned}"
+            exit 1
+          }
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           for service in ccr webui media; do
             image="$prefix-$service"
             docker tag "ccr-build-$service" "$image:sha-$GITHUB_SHA"
-            docker push "$image:sha-$GITHUB_SHA"
+            push_image "$image:sha-$GITHUB_SHA"
           done
           main_sha=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
           if [ "$main_sha" != "$GITHUB_SHA" ]; then
@@ -60,5 +80,5 @@ jobs:
           for service in ccr webui media; do
             image="$prefix-$service"
             docker tag "$image:sha-$GITHUB_SHA" "$image:latest"
-            docker push "$image:latest"
+            push_image "$image:latest"
           done
