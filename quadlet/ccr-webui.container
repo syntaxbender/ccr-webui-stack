@@ -1,7 +1,7 @@
 [Unit]
 Description=Open WebUI with CCR
-Wants=ccr-router.service ccr-media.service
-After=ccr-router.service ccr-media.service
+Wants=ccr-router.service ccr-speech.service
+After=ccr-router.service
 
 [Container]
 ContainerName=ccr-webui
@@ -9,6 +9,7 @@ Image=ghcr.io/syntaxbender/ccr-webui-stack-webui:latest
 AutoUpdate=registry
 Network=ccr-stack.network
 PublishPort=127.0.0.1:3090:8080
+Environment=CCR_MIGRATE_MEDIA=true
 EnvironmentFile=%h/.config/ccr-webui-stack/webui.env
 EnvironmentFile=%h/.config/ccr-webui-stack/ccr-client.env
 Volume=ccr-chat_webui-data:/app/backend/data

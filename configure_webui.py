@@ -27,7 +27,6 @@ from open_webui.utils.images.connections import (
 from open_webui.utils.videos.connections import (
     VIDEO_CONNECTIONS_CONFIG_KEY,
     VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
-    normalize_video_connection,
 )
 
 
@@ -39,14 +38,18 @@ PYODIDE_IMAGE_OUTPUT = (
     "/mnt/uploads/ belong to the Pyodide file browser. To show a PNG created there in the chat, use execute_code "
     "to read it and print a single line beginning with data:image/png;base64, followed by the base64 bytes. "
     "Show the Markdown image returned by that tool. For other downloadable Pyodide outputs, direct the user to "
-    "the Files tab. The image generation and editing tools deliver exact pixel sizes and already attach their results."
+    "the Files tab."
 )
+LEGACY_IMAGE_PROMISE = " The image generation and editing tools deliver exact pixel sizes and already attach their results."
 IMAGE_CONNECTION_ID = "ccr-codex-image"
-VIDEO_CONNECTION_ID = "ccr-codex-storyboard"
 IMAGE_MODEL = os.environ.get("CCR_IMAGE_MODEL", "gpt-image-2")
-VIDEO_MODEL = os.environ.get("CCR_VIDEO_MODEL", "ccr-storyboard-video")
-TOOLS_URL = os.environ.get("CCR_TOOLS_URL", "http://ccr-media:8080/v1").rstrip("/")
 CHAT_API_URL = os.environ.get("CCR_CHAT_API_URL", "http://ccr-gateway:8080/v1").rstrip("/")
+LEGACY_TOOLS_URL = "http://ccr-media:8080/v1"
+TTS_URL = os.environ.get("AUDIO_TTS_OPENAI_API_BASE_URL", "http://ccr-speech:8000/v1").rstrip("/")
+TTS_MODEL = os.environ.get("AUDIO_TTS_MODEL", "speaches-ai/piper-tr_TR-dfki-medium")
+TTS_VOICE = os.environ.get("AUDIO_TTS_VOICE", "0")
+TTS_KEY = os.environ.get("AUDIO_TTS_OPENAI_API_KEY", "")
+SEARCH_ENGINE = os.environ.get("WEB_SEARCH_ENGINE", "duckduckgo")
 EFFORTS = {
     "low": "Low",
     "medium": "Medium",
@@ -136,17 +139,19 @@ def add_effort_control(model, efforts):
         })
 
 
-def add_web_search(model):
-    if model["params"].get("custom_params") is None:
-        model["params"]["custom_params"] = {}
-    custom = model["params"]["custom_params"]
-    tools = custom.get("tools") or []
-    if isinstance(tools, str):
-        tools = json.loads(tools)
-    if not isinstance(tools, list) or any(not isinstance(tool, dict) for tool in tools):
-        raise SystemExit("Existing custom tools must be a JSON array of tool objects.")
-    if not any(tool.get("type") == "web_search" for tool in tools):
-        custom["tools"] = [*tools, {"type": "web_search"}]
+def remove_legacy_model_settings(model):
+    params = model["params"]
+    custom = params.get("custom_params") or {}
+    tools = custom.get("tools")
+    if isinstance(tools, list) and {"type": "web_search"} in tools:
+        remaining = [tool for tool in tools if tool != {"type": "web_search"}]
+        if remaining:
+            custom["tools"] = remaining
+        else:
+            del custom["tools"]
+    prompt = params.get("system")
+    if prompt and PYODIDE_IMAGE_OUTPUT + LEGACY_IMAGE_PROMISE in prompt:
+        params["system"] = prompt.replace(PYODIDE_IMAGE_OUTPUT + LEGACY_IMAGE_PROMISE, PYODIDE_IMAGE_OUTPUT)
 
 
 def setup_browser_model(model, item):
@@ -156,7 +161,7 @@ def setup_browser_model(model, item):
         if isinstance(level, dict) and isinstance(level.get("effort"), str)
     }
     add_effort_control(model, [effort for effort in EFFORTS if effort in supported])
-    add_web_search(model)
+    remove_legacy_model_settings(model)
     prompt = model["params"].get("system") or ""
     if PYODIDE_IMAGE_OUTPUT not in prompt:
         model["params"]["system"] = "\n\n".join(filter(None, (prompt, PYODIDE_IMAGE_OUTPUT)))
@@ -200,6 +205,13 @@ async def migrate_effort_choices(model_ids):
 
 async def configure_catalog(key, admin_id):
     catalog = await read_catalog(key)
+    images = await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
+    image_model_names = {IMAGE_MODEL.rsplit("/", 1)[-1]}
+    image_model_names.update(
+        model.rsplit("/", 1)[-1]
+        for connection in images if (connection.get("url") or "").rstrip("/") == CHAT_API_URL
+        for model in (connection.get("config") or {}).get("model_ids", [])
+    )
     base_updates = []
     preset_updates = []
     default_preset = None
@@ -212,6 +224,10 @@ async def configure_catalog(key, admin_id):
         }
         if base["name"] == base_id:
             base["name"] = catalog_model_name(item)
+        if base_id.rsplit("/", 1)[-1] in image_model_names:
+            base["meta"]["hidden"] = True
+            base_updates.append((base, existing))
+            continue
         setup_browser_model(base, item)
         preset_id = catalog_preset_id(base_id)
         previous = await Models.get_model_by_id(preset_id)
@@ -254,13 +270,16 @@ async def configure_catalog(key, admin_id):
     for model, existing in updates:
         await save_model(model, existing, admin_id, "Configure CCR catalog and browser tools")
     selected = await Config.get("ui.default_models") or ""
-    aliases = {base_id: catalog_preset_id(base_id) for base_id in catalog}
-    aliases.update({base_id.removeprefix("Codex API/"): aliases[base_id] for base_id in catalog if base_id.startswith("Codex API/")})
+    aliases = {preset["base_model_id"]: preset["id"] for preset, _ in preset_updates if preset["id"] not in PRESETS}
+    aliases.update({
+        base_id.removeprefix("Codex API/"): preset_id
+        for base_id, preset_id in aliases.copy().items() if base_id.startswith("Codex API/")
+    })
     model_ids = [model_id.strip() for model_id in selected.split(",") if model_id.strip()]
     selected_presets = ",".join(dict.fromkeys(aliases.get(model_id, model_id) for model_id in model_ids)) or MODEL_ID
     if selected_presets != selected:
         await Config.upsert({"ui.default_models": selected_presets})
-    return len(catalog)
+    return len(preset_updates) - len(PRESETS)
 
 
 def runtime_key():
@@ -272,9 +291,11 @@ def runtime_key():
 
 async def sync_runtime_key():
     key = runtime_key()
+    migrate_media = os.environ.get("CCR_MIGRATE_MEDIA") == "true"
     settings = await Config.get_many(
         "openai.api_base_urls", "openai.api_keys",
         IMAGE_CONNECTIONS_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY,
+        VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY, "video_generation.enable",
         "web.search.engine", "web.search.external_web_search_url", "web.search.external_web_search_api_key",
         "audio.tts.engine", "audio.tts.openai.api_base_url", "audio.tts.openai.api_key",
     )
@@ -288,28 +309,91 @@ async def sync_runtime_key():
     if keys != (settings.get("openai.api_keys") or []):
         updates["openai.api_keys"] = keys
 
-    for setting in (IMAGE_CONNECTIONS_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY):
-        connections = settings.get(setting) or []
-        for connection in connections:
-            if (
-                connection.get("type", "openai") == "openai"
-                and (connection.get("url") or "").rstrip("/") == TOOLS_URL
-                and connection.get("key") != key
-            ):
-                connection["key"] = key
-                updates[setting] = connections
+    images = settings.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
+    legacy_images = False
+    for connection in images:
+        url = (connection.get("url") or "").rstrip("/")
+        if connection.get("type", "openai") != "openai" or url not in (LEGACY_TOOLS_URL, CHAT_API_URL):
+            continue
+        if migrate_media and url == LEGACY_TOOLS_URL:
+            legacy_images = True
+            connection["url"] = CHAT_API_URL
+            updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
+        if connection.get("key") != key:
+            connection["key"] = key
+            updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
 
-    for engine_setting, engine, url_setting, url, key_setting in (
-        ("web.search.engine", "external", "web.search.external_web_search_url", f"{TOOLS_URL}/search",
-         "web.search.external_web_search_api_key"),
-        ("audio.tts.engine", "openai", "audio.tts.openai.api_base_url", TOOLS_URL, "audio.tts.openai.api_key"),
+    videos = settings.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
+    retired_ids = set()
+    for connection in videos:
+        if (connection.get("url") or "").rstrip("/") != LEGACY_TOOLS_URL:
+            continue
+        if not migrate_media:
+            if connection.get("config", {}).get("enable", True) and connection.get("key") != key:
+                connection["key"] = key
+                updates[VIDEO_CONNECTIONS_CONFIG_KEY] = videos
+            continue
+        retired_ids.add(connection["id"])
+        if connection.setdefault("config", {}).get("enable", True) or connection.get("key"):
+            connection["config"]["enable"] = False
+            connection["key"] = ""
+            updates[VIDEO_CONNECTIONS_CONFIG_KEY] = videos
+    default_video = settings.get(VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY) or ""
+    if default_video.partition(":")[0] in retired_ids:
+        updates[VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = ""
+    if retired_ids and settings.get("video_generation.enable") and not any(
+        (connection.get("config") or {}).get("enable", True) for connection in videos
     ):
-        if settings.get(engine_setting) == engine and (settings.get(url_setting) or "").rstrip("/") == url:
-            if settings.get(key_setting) != key:
-                updates[key_setting] = key
+        updates["video_generation.enable"] = False
+
+    legacy_search = (
+        settings.get("web.search.engine") == "external"
+        and (settings.get("web.search.external_web_search_url") or "").rstrip("/") == f"{LEGACY_TOOLS_URL}/search"
+    )
+    legacy_tts = (
+        settings.get("audio.tts.engine") == "openai"
+        and (settings.get("audio.tts.openai.api_base_url") or "").rstrip("/") == LEGACY_TOOLS_URL
+    )
+    if migrate_media:
+        if legacy_search:
+            updates.update({
+                "web.search.engine": SEARCH_ENGINE,
+                "web.search.external_web_search_url": "",
+                "web.search.external_web_search_api_key": "",
+            })
+        if legacy_tts:
+            updates.update(tts_settings())
+    else:
+        if legacy_search and settings.get("web.search.external_web_search_api_key") != key:
+            updates["web.search.external_web_search_api_key"] = key
+        if legacy_tts and settings.get("audio.tts.openai.api_key") != key:
+            updates["audio.tts.openai.api_key"] = key
+    if legacy_images or (migrate_media and legacy_search):
+        admin = await Users.get_super_admin_user()
+        if admin:
+            for existing in await Models.get_all_models():
+                model = existing.model_dump()
+                base_id = model.get("base_model_id")
+                if (
+                    model["id"] in PRESETS
+                    or model["id"].startswith("Codex API/")
+                    or (base_id and model["id"] == catalog_preset_id(base_id))
+                ):
+                    remove_legacy_model_settings(model)
+                    await save_model(model, existing, admin.id, "Migrate CCR browser tools to native providers")
 
     if updates:
         await Config.upsert(updates)
+
+
+def tts_settings():
+    return {
+        "audio.tts.engine": "openai",
+        "audio.tts.openai.api_base_url": TTS_URL,
+        "audio.tts.openai.api_key": TTS_KEY,
+        "audio.tts.model": TTS_MODEL,
+        "audio.tts.voice": TTS_VOICE,
+    }
 
 
 async def configure(enable_video=False, enable_web_search=False, browser_features=False):
@@ -329,8 +413,6 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
             "access_grants": PUBLIC_ACCESS_GRANTS,
         }
         add_effort_control(model, EFFORTS)
-        if enable_web_search:
-            add_web_search(model)
         if model["meta"].get("capabilities") is None:
             model["meta"]["capabilities"] = {}
         model["meta"]["capabilities"].setdefault("image_generation", True)
@@ -345,7 +427,7 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
             "id": IMAGE_CONNECTION_ID,
             "name": "CCR / Codex Images",
             "type": "openai",
-            "url": TOOLS_URL,
+            "url": CHAT_API_URL,
             "key": key,
             "config": {
                 "model_ids": [IMAGE_MODEL],
@@ -368,23 +450,13 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
         updates[IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
     if browser_features and not await Config.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY):
         updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
-    if enable_video:
-        videos = await Config.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
-        if not any(connection.get("id") == VIDEO_CONNECTION_ID for connection in videos):
-            videos.append(normalize_video_connection({
-                "id": VIDEO_CONNECTION_ID,
-                "name": "CCR Storyboard Video",
-                "type": "openai",
-                "url": TOOLS_URL,
-                "key": key,
-                "config": {
-                    "model_ids": [VIDEO_MODEL],
-                    "access_grants": PUBLIC_ACCESS_GRANTS,
-                },
-            }))
-        updates.update({VIDEO_CONNECTIONS_CONFIG_KEY: videos, "video_generation.enable": True})
-        if not await Config.get(VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY):
-            updates[VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{VIDEO_CONNECTION_ID}:{VIDEO_MODEL}"
+    if enable_web_search and await Config.get("web.search.engine") in (None, ""):
+        updates.update({"web.search.enable": True, "web.search.engine": SEARCH_ENGINE})
+    if enable_video and any(
+        (connection.get("config") or {}).get("enable", True)
+        for connection in await Config.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
+    ):
+        updates["video_generation.enable"] = True
     if browser_features:
         updates.update({
             "images.edit.enable": True,
@@ -392,21 +464,8 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
             "subagents.enable": True,
             "chat.tool_permissions.enable": True,
         })
-        if not await Config.get("web.search.enable"):
-            updates.update({
-                "web.search.enable": True,
-                "web.search.engine": "external",
-                "web.search.external_web_search_url": f"{TOOLS_URL}/search",
-                "web.search.external_web_search_api_key": key,
-            })
         if not await Config.get("audio.tts.engine"):
-            updates.update({
-                "audio.tts.engine": "openai",
-                "audio.tts.openai.api_base_url": TOOLS_URL,
-                "audio.tts.openai.api_key": key,
-                "audio.tts.model": "piper",
-                "audio.tts.voice": os.environ.get("CCR_TTS_VOICE", "tr_TR-dfki-medium"),
-            })
+            updates.update(tts_settings())
         permissions = await Config.get("user.permissions") or {}
         permissions.setdefault("features", {}).update(video_generation=True, automations=True)
         permissions.setdefault("workspace", {}).update(models=True, knowledge=True, prompts=True)
@@ -414,10 +473,8 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
     if await Config.get("ui.default_models") in (None, "", BASE_MODEL):
         updates["ui.default_models"] = MODEL_ID
     await Config.upsert(updates)
-    media = "image and storyboard video connections" if enable_video else "image connection"
-    search = ", live web search" if enable_web_search else ""
     target = "the CCR catalog" if browser_features else "the GPT-6.2 Sol effort control"
-    print(f"Configured {target}{search} and the CCR {media}.")
+    print(f"Configured {target} and the CCR image connection.")
 
 
 async def sync_catalog():

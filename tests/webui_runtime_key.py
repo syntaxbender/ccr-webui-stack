@@ -12,27 +12,22 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
             "openai.api_base_urls": ["https://other.example/v1", f"{webui.CHAT_API_URL}/", webui.CHAT_API_URL],
             "openai.api_keys": ["other-provider-fixture", "old-ccr-fixture", "separate-ccr-fixture"],
             webui.IMAGE_CONNECTIONS_CONFIG_KEY: [
-                {"id": webui.IMAGE_CONNECTION_ID, "url": webui.TOOLS_URL, "key": "old-ccr-fixture"},
+                {"id": webui.IMAGE_CONNECTION_ID, "url": webui.CHAT_API_URL, "key": "old-ccr-fixture"},
                 {"id": "other-images", "url": "https://other.example/v1", "key": "other-provider-fixture"},
-                {"id": "ccr-fast-image", "url": webui.TOOLS_URL, "key": "old-ccr-fixture"},
+                {"id": "ccr-fast-image", "url": webui.CHAT_API_URL, "key": "old-ccr-fixture"},
             ],
             webui.VIDEO_CONNECTIONS_CONFIG_KEY: [
-                {"id": webui.VIDEO_CONNECTION_ID, "url": webui.TOOLS_URL, "key": "old-ccr-fixture"},
+                {"id": "other-video", "url": "https://other.example/v1", "key": "other-provider-fixture"},
             ],
-            "web.search.engine": "external",
-            "web.search.external_web_search_url": f"{webui.TOOLS_URL}/search",
-            "web.search.external_web_search_api_key": "old-ccr-fixture",
+            "web.search.engine": "duckduckgo",
             "audio.tts.engine": "openai",
-            "audio.tts.openai.api_base_url": webui.TOOLS_URL,
-            "audio.tts.openai.api_key": "old-ccr-fixture",
+            "audio.tts.openai.api_base_url": webui.TTS_URL,
+            "audio.tts.openai.api_key": "not-needed",
         }
         expected = deepcopy(settings)
         expected["openai.api_keys"][1] = "new-ccr-fixture"
         expected[webui.IMAGE_CONNECTIONS_CONFIG_KEY][0]["key"] = "new-ccr-fixture"
         expected[webui.IMAGE_CONNECTIONS_CONFIG_KEY][2]["key"] = "new-ccr-fixture"
-        expected[webui.VIDEO_CONNECTIONS_CONFIG_KEY][0]["key"] = "new-ccr-fixture"
-        expected["web.search.external_web_search_api_key"] = "new-ccr-fixture"
-        expected["audio.tts.openai.api_key"] = "new-ccr-fixture"
         changed = {name: value for name, value in expected.items() if value != settings[name]}
 
         with (
@@ -54,6 +49,81 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
         ):
             await webui.sync_runtime_key()
             upsert.assert_not_awaited()
+
+    async def test_migrate_legacy_media_and_keep_other_video_provider(self):
+        images_key = webui.IMAGE_CONNECTIONS_CONFIG_KEY
+        videos_key = webui.VIDEO_CONNECTIONS_CONFIG_KEY
+        video_default_key = webui.VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY
+        settings = {
+            images_key: [{
+                "id": webui.IMAGE_CONNECTION_ID, "url": webui.LEGACY_TOOLS_URL, "key": "old-ccr",
+                "config": {"size": "auto", "access_grants": []},
+            }],
+            videos_key: [
+                {"id": "storyboard", "url": webui.LEGACY_TOOLS_URL, "key": "old-ccr", "config": {"seconds": 4}},
+                {"id": "other-video", "url": "https://other.example/v1", "key": "other-provider"},
+            ],
+            video_default_key: "storyboard:ccr-storyboard-video",
+            "video_generation.enable": True,
+            "web.search.engine": "external",
+            "web.search.external_web_search_url": f"{webui.LEGACY_TOOLS_URL}/search",
+            "audio.tts.engine": "openai",
+            "audio.tts.openai.api_base_url": webui.LEGACY_TOOLS_URL,
+            "audio.tts.openai.api_key": "old-ccr",
+        }
+        changes = {
+            images_key: [{**settings[images_key][0], "url": webui.CHAT_API_URL, "key": "new-ccr"}],
+            videos_key: [
+                {**settings[videos_key][0], "key": "", "config": {"seconds": 4, "enable": False}},
+                settings[videos_key][1],
+            ],
+            video_default_key: "",
+            "web.search.engine": webui.SEARCH_ENGINE,
+            "web.search.external_web_search_url": "",
+            "web.search.external_web_search_api_key": "",
+            **webui.tts_settings(),
+        }
+        with (
+            patch.dict(os.environ, {"CCR_CLIENT_KEY": "new-ccr", "CCR_MIGRATE_MEDIA": "true"}),
+            patch.object(webui.Config, "get_many", AsyncMock(return_value=deepcopy(settings))) as get_many,
+            patch.object(webui.Config, "upsert", AsyncMock()) as upsert,
+            patch.object(webui.Users, "get_super_admin_user", AsyncMock(return_value=None)),
+        ):
+            await webui.sync_runtime_key()
+            upsert.assert_awaited_once_with(changes)
+            upsert.reset_mock()
+            get_many.return_value = {**settings, **changes}
+            await webui.sync_runtime_key()
+            upsert.assert_not_awaited()
+
+    async def test_image_update_alone_keeps_legacy_quadlet_operational(self):
+        images_key = webui.IMAGE_CONNECTIONS_CONFIG_KEY
+        settings = {
+            images_key: [{"id": webui.IMAGE_CONNECTION_ID, "url": webui.LEGACY_TOOLS_URL, "key": "old-ccr"}],
+            "web.search.engine": "external",
+            "web.search.external_web_search_url": f"{webui.LEGACY_TOOLS_URL}/search",
+            "web.search.external_web_search_api_key": "old-ccr",
+        }
+        with (
+            patch.dict(os.environ, {"CCR_CLIENT_KEY": "new-ccr", "CCR_MIGRATE_MEDIA": ""}),
+            patch.object(webui.Config, "get_many", AsyncMock(return_value=deepcopy(settings))),
+            patch.object(webui.Config, "upsert", AsyncMock()) as upsert,
+        ):
+            await webui.sync_runtime_key()
+            upsert.assert_awaited_once_with({
+                images_key: [{**settings[images_key][0], "key": "new-ccr"}],
+                "web.search.external_web_search_api_key": "new-ccr",
+            })
+
+    def test_migrate_only_stack_injected_search_and_prompt(self):
+        custom_search = {"type": "web_search", "filters": {"allowed_domains": ["example.org"]}}
+        model = {"params": {
+            "custom_params": {"tools": [{"type": "web_search"}, custom_search]},
+            "system": "Custom instructions.\n\n" + webui.PYODIDE_IMAGE_OUTPUT + webui.LEGACY_IMAGE_PROMISE,
+        }}
+        webui.remove_legacy_model_settings(model)
+        self.assertEqual(model["params"]["custom_params"]["tools"], [custom_search])
+        self.assertEqual(model["params"]["system"], "Custom instructions.\n\n" + webui.PYODIDE_IMAGE_OUTPUT)
 
 
 if __name__ == "__main__":

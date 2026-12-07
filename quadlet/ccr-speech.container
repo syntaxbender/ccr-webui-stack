@@ -1,0 +1,24 @@
+[Unit]
+Description=Speaches CPU speech service for Open WebUI
+
+[Container]
+ContainerName=ccr-speech
+Image=ghcr.io/syntaxbender/ccr-webui-stack-speech:latest
+AutoUpdate=registry
+Network=ccr-stack.network
+NetworkAlias=ccr-speech
+UserNS=keep-id:uid=1000,gid=1000
+EnvironmentFile=%h/.config/ccr-webui-stack/speech.env
+Volume=ccr-speech-data:/home/ubuntu/.cache/huggingface/hub
+LogDriver=journald
+Notify=healthy
+StopTimeout=30
+
+[Service]
+ExecStartPre=/usr/bin/podman volume exists ccr-speech-data
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

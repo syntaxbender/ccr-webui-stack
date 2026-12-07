@@ -11,6 +11,7 @@ services:
       - "127.0.0.1:3090:8080"
     environment:
       CCR_CLIENT_KEY: ${CCR_CLIENT_KEY:?Set CCR_CLIENT_KEY in the local Compose .env file}
+      CCR_MIGRATE_MEDIA: "true"
       WEBUI_URL: http://127.0.0.1:3090
       WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
       CORS_ALLOW_ORIGIN: http://127.0.0.1:3090;http://localhost:3090
@@ -22,49 +23,28 @@ services:
       BYPASS_MODEL_ACCESS_CONTROL: "false"
       RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
       CCR_IMAGE_MODEL: ${CCR_IMAGE_MODEL:-gpt-image-2}
-      CCR_VIDEO_MODEL: ${CCR_VIDEO_MODEL:-ccr-storyboard-video}
-      CCR_TTS_VOICE: ${CCR_TTS_VOICE:-tr_TR-dfki-medium}
+      WEB_SEARCH_ENGINE: ${WEB_SEARCH_ENGINE:-duckduckgo}
+      AUDIO_TTS_MODEL: ${AUDIO_TTS_MODEL:-speaches-ai/piper-tr_TR-dfki-medium}
+      AUDIO_TTS_VOICE: ${AUDIO_TTS_VOICE:-0}
     volumes:
       - webui-data:/app/backend/data
     networks:
       - ccr-chat
 
-  ccr-media:
-    image: local/ccr-media-webui:0.13.5
+  ccr-speech:
+    image: local/ccr-speech:0.8.3
     build:
       context: .
-      dockerfile: Dockerfile.media
+      dockerfile: Dockerfile.speech
     restart: unless-stopped
-    user: "1000:1000"
-    read_only: true
-    command: ["python", "-u", "/opt/ccr-media/media.py"]
-    environment:
-      CCR_CLIENT_KEY: ${CCR_CLIENT_KEY:?Set CCR_CLIENT_KEY in the local Compose .env file}
-      CCR_MEDIA_CHAT_MODEL: ${CCR_MEDIA_CHAT_MODEL:-gpt-6.2-sol}
-      CCR_SEARCH_MODEL: ${CCR_SEARCH_MODEL:-${CCR_MEDIA_CHAT_MODEL:-gpt-6.2-sol}}
-      CCR_IMAGE_MODEL: ${CCR_IMAGE_MODEL:-gpt-image-2}
-      CCR_IMAGE_SIZE: ${CCR_IMAGE_SIZE:-auto}
-      CCR_IMAGE_QUALITY: ${CCR_IMAGE_QUALITY:-auto}
-      CCR_IMAGE_FORMAT: ${CCR_IMAGE_FORMAT:-png}
-      CCR_VIDEO_MODEL: ${CCR_VIDEO_MODEL:-ccr-storyboard-video}
-      CCR_VIDEO_SIZE: ${CCR_VIDEO_SIZE:-960x540}
-      CCR_VIDEO_SECONDS: ${CCR_VIDEO_SECONDS:-4}
-      CCR_VIDEO_FPS: ${CCR_VIDEO_FPS:-25}
-      CCR_VIDEO_STORYBOARD_QUALITY: ${CCR_VIDEO_STORYBOARD_QUALITY:-medium}
-      CCR_VIDEO_MAX_PENDING: ${CCR_VIDEO_MAX_PENDING:-3}
-      CCR_VIDEO_MAX_SAVED: ${CCR_VIDEO_MAX_SAVED:-0}
-      CCR_TTS_VOICE: ${CCR_TTS_VOICE:-tr_TR-dfki-medium}
-      CCR_TTS_VOICES: ${CCR_TTS_VOICES:-tr_TR-dfki-medium en_US-lessac-medium}
     volumes:
-      - media-data:/var/lib/ccr-media
-    tmpfs:
-      - /tmp:rw,nosuid,nodev,size=256m
+      - speech-data:/home/ubuntu/.cache/huggingface/hub
     networks:
       - ccr-chat
 
 volumes:
   webui-data:
-  media-data:
+  speech-data:
 
 networks:
   ccr-chat:

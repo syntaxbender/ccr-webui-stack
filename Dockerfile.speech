@@ -1,0 +1,7 @@
+FROM ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+
+LABEL org.opencontainers.image.source="https://github.com/syntaxbender/ccr-webui-stack"
+ENV ENABLE_UI=false \
+    HF_HUB_DISABLE_XET=1 \
+    PRELOAD_MODELS='["speaches-ai/piper-tr_TR-dfki-medium","speaches-ai/piper-en_US-lessac-medium"]'
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s CMD python -c 'import os; from urllib.request import urlopen; urlopen("http://127.0.0.1:" + os.getenv("PORT", "8000") + "/health", timeout=3).close()'
