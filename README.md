@@ -7,18 +7,52 @@ Open WebUI v0.13.5 yerel olarak [127.0.0.1:3090](http://127.0.0.1:3090/) adresin
 | Özellik | Bu kurulum | Nerden ayarlanır |
 | --- | --- | --- |
 | Model seçimi, akışlı yanıt, Effort | CCR’nin sekiz modeline özel önayar ve iki çalışma modu | Model seçici, **Model controls**, **Settings → Models** |
-| Web araması ve kaynaklar | Yerleşik DDGS, bağlantı okuma ve kaynak paneli | Sohbet **+ → Web Search**, Open WebUI’nin yerleşik DDGS aramasını ve bağlantı okuyucusunu açar. DDGS için API anahtarı veya ayrı container gerekmez. **Admin Settings → Web Search** altında motoru, sonuç sayısını, alan adı filtrelerini ve sayfa okuyucusunu değiştirebilirsin. **Araştırma** önayarı birden çok arama yapar ve kaynakları karşılaştırır. [Open WebUI DDGS](https://docs.openwebui.com/features/chat-conversations/web-search/providers/ddgs/)
+| Web araması ve kaynaklar | Yerleşik DDGS, bağlantı okuma ve kaynak paneli | Sohbet **+ → Web Search**, **Admin Settings → Web Search** |
+| Çok adımlı araştırma | Düzenlenebilir Araştırma önayarı, arama ve dosya araçları | **Workspace → Models**, sohbet **+** menüsü |
+| Görsel anlama ve dosyalar | Görsel ve ekran görüntüsü, PDF/belge/CSV yükleme, tam metin veya ilgili pasajlar | **+ → Upload Files**, **Admin Settings → Documents** |
+| Python, veri analizi ve grafik | Python 3.14, tarayıcıda otomatik araç veya elle **Run**, CSV/Excel ve dosya çıktıları | **+ → Code Interpreter**, **Admin Settings → Code Execution**, [Python ayrıntıları](#python-kod-çalıştırma) |
+| Görsel üretimi ve düzenleme | CCR üzerinden GPT Image 2 üretimi. Düzenleme için multipart destekleyen Images bağlantısı | **+ → Image**, **Admin Settings → Images & Videos** |
+| Kısa video | İsteğe bağlı OpenRouter bağlantısı, ayrı API anahtarı | **+ → Video**, **Admin Settings → Images & Videos** |
+| Sesli sohbet, dikte ve seslendirme | Yerel Whisper ve Speaches CPU üzerinde Piper | **Settings → Audio**, **Admin Settings → Audio** |
+| Kişiselleştirme ve bellek | Kullanıcı ve konu bazlı anılar, özel talimatlar | **Settings → Personalization**, model **Builtin Tools → Memory** |
+| Projeler ve çalışma alanı | Klasörler, klasör talimatları, bilgi tabanları ve notlar | Kenar çubuğu **Folders**, **Workspace → Knowledge** |
+| Canvas benzeri düzenleme | **Notes** içinde belge düzenleme, **Artifacts** içinde HTML/SVG önizleme ve sürümler | **Notes**, sohbet sekme çubuğundaki **+ → Artifacts** |
+| Çalışma modu | Sorular, ipuçları, alıştırmalar ve geri bildirim için düzenlenebilir önayar | **Çalışma Modu**, **Workspace → Models** |
+| Otomasyonlar ve takvim | Tek seferlik veya tekrarlı görevler, elle çalıştırma, yerel takvim ve model görev listeleri | Kullanıcı menüsü **Automations** ve **Calendar**, yönetici **Settings → General** |
+| Özel asistan ve şablon | Kişisel model önayarları, bilgi tabanları ve `/` komutuyla promptlar | **Workspace → Models / Knowledge / Prompts** |
+| Sohbet akışı | Geçici sohbet, düzenleme, yeniden üretme, dal, geçmiş, sabitleme, etiket, mesaj kuyruğu, dışa aktarma | Sohbet üst menüsü, mesaj menüsü, **Settings → Interface / Data Controls** |
+| Kullanıcı ve izin yönetimi | Yöneticinin kullanıcı oluşturması, özel önayarlar, grup izinleri ve sohbet içi araç izni | **Admin Panel → Users / Groups**, **+ → Tool Permissions** |
+| Harici uygulamalar | MCP ve OpenAPI bağlantı yapılandırması | **Admin Settings → Integrations**, servis adresi ve erişim bilgileri gerekir |
+| Sağlayıcıya özel özellikler | ChatGPT hesap geçmişi, GPT Store, OpenAI’nin barındırdığı Deep Research ve Realtime ses oturumu bağlı hesap bağlantıları gerektirir. Kurulu araştırma, otomasyon ve ses akışları WebUI içinde çalışır. | Open WebUI sağlayıcı ve entegrasyon ayarları |
+
+## Sohbet modelleri, Effort ve araçlar
+
+- **Model controls → Reasoning effort** altında sekiz model ve iki çalışma modu için **Low, Medium, High, Extra High, Max** seçenekleri bulunur. **Default** model ayarını izler. Bu seçenekler Responses `reasoning.effort` alanına yazılır. Kullanıcı tercihi model başına saklanır. Eski Ultra tercihi Max’e taşınır. Araştırma ve çalışma talimatları **Workspace → Models → Edit** içinden değiştirilebilir. [OpenAI reasoning seçenekleri](https://developers.openai.com/api/docs/guides/deployment-checklist)
+- **Features** bir modelin hangi araçlara erişebildiğini, **Default Features** yeni sohbetlerdeki başlangıç durumunu, **Builtin Tools** hangi araç kategorilerinin modele sunulduğunu belirler. Tüm önayarlarda Web Search, Image, Video ve Code Interpreter sohbetin **+** menüsünde ayrı ayrı açılıp kapanır. Her önayarı yönetici panelinde ayrı ayrı düzenleyebilirsin.
+- CCR temel model listesi sağlayıcının `/v1/models` kataloğundan gelir. Her sohbet modelinin seçicide ayrı bir önayarı bulunur. `Codex API/...` kimlikleriyle açılmış eski sohbetler çalışmaya devam eder. Yönetici yeni bir model eklenince aşağıdaki komutla kataloğu eşitleyebilir. Komut eksik önayarları ve araç varsayılanlarını ekler. Varsa özel model ayarlarını ve erişim izinlerini korur.
+
+```sh
+docker compose exec -T webui python - --sync-catalog < configure_webui.py
+```
+
+Başlık, etiket ve takip soruları için **Admin Settings → Tasks** bölümünden ayrı görev modeli ve parametreleri seçilebilir. Model önayarları için **Access** paylaşımı, **System Prompt** davranışı, **Knowledge** kaynakları ve **Advanced Params** sağlayıcı parametrelerini yönetir. [Model ve kontrol ayarları](https://docs.openwebui.com/features/workspace/models/)
+
+## Arama ve araştırma
+
+**+ → Web Search**, Open WebUI’nin yerleşik DDGS aramasını ve bağlantı okuyucusunu açar. DDGS için API anahtarı veya ayrı container gerekmez. **Admin Settings → Web Search** altında motoru, sonuç sayısını, alan adı filtrelerini ve sayfa okuyucusunu değiştirebilirsin. **Araştırma** önayarı birden çok arama yapar ve kaynakları karşılaştırır. [Open WebUI DDGS](https://docs.openwebui.com/features/chat-conversations/web-search/providers/ddgs/)
 
 ## Görsel üretimi ve düzenleme
 
-Open WebUI’nin **CCR / Codex Images** bağlantısı, CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **Codex API** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+Open WebUI’nin **CCR / Codex Images** bağlantısı, görsel üretimi için CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **Codex API** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
 
 | Ayar | Konum ve davranış |
 | --- | --- |
 | Model | **Admin Settings → Images & Videos → Manage Image Connections → Model IDs**. Model kimliği CCR’dekiyle eşleşir. |
-| Boyut | Aynı bağlantının **Size / Edit Size** alanları. Varsayılan `auto`. Aralık ve ölçüler sağlayıcının modeline bağlı. |
+| Boyut | Üretim bağlantısının **Size** alanı. Varsayılan `auto`. Aralık ve ölçüler sağlayıcının modeline bağlı. |
 | Kalite ve çıktı | Bağlantının **Additional Parameters** alanı, sağlayıcının kabul ettiği `quality`, `output_format`, `background` gibi alanları üretim isteğine ekler. Düzenleme desteğini seçtiğin sağlayıcı belirler. |
-| Referanslar | **+ → Image** açıkken bir görsel ekle veya önceki çıktıyı düzenle. Gönderilen referans sayısı ve desteklenen formatlar sağlayıcıya bağlı. |
+| Düzenleme | **Manage Image Connections** altında multipart destekleyen bir Images bağlantısına **Edit** yeteneği ver. Referans sayısı ve formatları sağlayıcıya bağlı. |
+
+Open WebUI 0.13.5 düzenleme referanslarını multipart gönderir. Bu kurulumdaki CCR/Codex bağlantısı JSON referansıyla düzenleme yapabiliyor ve multipart isteklerine `502` döndürüyor. Ayrı bir OpenAI Images API bağlantısı WebUI’nin multipart biçimini destekler. [WebUI düzenleme biçimi](https://docs.openwebui.com/troubleshooting/image-generation/#openai-compatible-image-edits) · [OpenAI görsel API’si](https://developers.openai.com/api/docs/guides/image-generation)
 
 Önceki uygulama, upstream görseli istenen piksel ölçüsüne kendi içinde dönüştürüyordu. Bu sürümde nihai ölçüyü sağlayıcı belirler. Tam `1080×1350` gibi bir çıktı gerektiğinde WebUI’nin tarayıcıdaki Python aracıyla görseli yeniden boyutlandırıp **Files** sekmesinden alabilirsin.
 

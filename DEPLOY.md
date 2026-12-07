@@ -110,13 +110,13 @@ Anahtarı yenilediğinde `ccr-client.env` içindeki değeri değiştir ve `syste
 
 1. CCR’de **Providers → Codex API → Edit → Custom model** yoluyla `gpt-image-2` modelini ekle ve kaydet. Aynı sağlayıcıda mevcut OAuth oturumunu ve sohbet modellerini kullan.
 2. Sağlayıcıda Responses ile birlikte Images yeteneğini kontrol et. Gerekirse **Advanced settings** altında protokol otomatik algılamasını açıp **Check Connection** ile yenile. WebUI için gereken protokol `openai_image_generations`.
-3. WebUI’de **Admin Settings → Images & Videos → CCR / Codex Images** altında OpenAI uyumlu adres `http://ccr-gateway:8080/v1`, model `gpt-image-2` ve **Size / Edit Size** `auto` ile bağlantıyı doğrula. Sohbette önce bir görsel oluştur, sonra çıktı üzerinde düzenlemeyi dene. Görsel modelini sohbet seçicisinden gizlemek için katalog eşitlemesini çalıştır.
+3. WebUI’de **Admin Settings → Images & Videos → CCR / Codex Images** altında OpenAI uyumlu adres `http://ccr-gateway:8080/v1`, model `gpt-image-2` ve **Size** `auto` ile bağlantıyı doğrula. Sohbette bir görsel oluştur. Görsel modelini sohbet seçicisinden gizlemek için katalog eşitlemesini çalıştır.
 
 ```sh
 podman exec ccr-webui sh -ec 'python - --sync-catalog < /opt/ccr-webui/configure_webui.py'
 ```
 
-Images yeteneği algılanmazsa WebUI kendi OpenAI uyumlu görsel bağlantısı üzerinden ayrı bir Images sağlayıcısı kullanabilir. API anahtarını yalnızca sunucudaki yönetici paneline gir. [CCR sağlayıcı ayarları](https://ccrdesk.top/en/configuration/providers/) · [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+WebUI’nin düzenleme istekleri için multipart destekleyen bir sağlayıcı bağla. OpenAI Images API için `https://api.openai.com/v1` adresi ve ayrı API anahtarıyla ikinci bir OpenAI uyumlu bağlantı oluştur, **Edit** yeteneğini aç ve varsayılan düzenleme modelini seç. API anahtarını sunucudaki yönetici paneline gir. [CCR sağlayıcı ayarları](https://ccrdesk.top/en/configuration/providers/) · [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
 
 <a id="eski-medya-servisinden-gecis"></a>
 

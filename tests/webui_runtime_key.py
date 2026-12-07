@@ -52,13 +52,18 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
 
     async def test_migrate_legacy_media_and_keep_other_video_provider(self):
         images_key = webui.IMAGE_CONNECTIONS_CONFIG_KEY
+        image_edit_default_key = webui.IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY
         videos_key = webui.VIDEO_CONNECTIONS_CONFIG_KEY
         video_default_key = webui.VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY
         settings = {
             images_key: [{
                 "id": webui.IMAGE_CONNECTION_ID, "url": webui.LEGACY_TOOLS_URL, "key": "old-ccr",
-                "config": {"size": "auto", "access_grants": []},
+                "config": {"size": "auto", "access_grants": [], "capabilities": {"image_edit": True}},
+            }, {
+                "id": "other-editor", "url": "https://other.example/v1", "key": "other-provider",
+                "config": {"capabilities": {"image_edit": True}},
             }],
+            image_edit_default_key: f"{webui.IMAGE_CONNECTION_ID}:gpt-image-2",
             videos_key: [
                 {"id": "storyboard", "url": webui.LEGACY_TOOLS_URL, "key": "old-ccr", "config": {"seconds": 4}},
                 {"id": "other-video", "url": "https://other.example/v1", "key": "other-provider"},
@@ -72,7 +77,14 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
             "audio.tts.openai.api_key": "old-ccr",
         }
         changes = {
-            images_key: [{**settings[images_key][0], "url": webui.CHAT_API_URL, "key": "new-ccr"}],
+            images_key: [
+                {
+                    **settings[images_key][0], "url": webui.CHAT_API_URL, "key": "new-ccr",
+                    "config": {**settings[images_key][0]["config"], "capabilities": {"image_edit": False}},
+                },
+                settings[images_key][1],
+            ],
+            image_edit_default_key: "",
             videos_key: [
                 {**settings[videos_key][0], "key": "", "config": {"seconds": 4, "enable": False}},
                 settings[videos_key][1],

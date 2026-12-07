@@ -294,7 +294,7 @@ async def sync_runtime_key():
     migrate_media = os.environ.get("CCR_MIGRATE_MEDIA") == "true"
     settings = await Config.get_many(
         "openai.api_base_urls", "openai.api_keys",
-        IMAGE_CONNECTIONS_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY,
+        IMAGE_CONNECTIONS_CONFIG_KEY, IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY,
         VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY, "video_generation.enable",
         "web.search.engine", "web.search.external_web_search_url", "web.search.external_web_search_api_key",
         "audio.tts.engine", "audio.tts.openai.api_base_url", "audio.tts.openai.api_key",
@@ -311,6 +311,7 @@ async def sync_runtime_key():
 
     images = settings.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
     legacy_images = False
+    generation_only_ids = set()
     for connection in images:
         url = (connection.get("url") or "").rstrip("/")
         if connection.get("type", "openai") != "openai" or url not in (LEGACY_TOOLS_URL, CHAT_API_URL):
@@ -319,9 +320,19 @@ async def sync_runtime_key():
             legacy_images = True
             connection["url"] = CHAT_API_URL
             updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
+        # WebUI sends multipart edits, while the native Codex Images API expects JSON references.
+        if migrate_media and (url == LEGACY_TOOLS_URL or connection["id"] == IMAGE_CONNECTION_ID):
+            generation_only_ids.add(connection["id"])
+            capabilities = (connection.get("config") or {}).get("capabilities") or {}
+            if capabilities.get("image_edit"):
+                capabilities["image_edit"] = False
+                updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
         if connection.get("key") != key:
             connection["key"] = key
             updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
+    default_edit = settings.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY) or ""
+    if default_edit.partition(":")[0] in generation_only_ids:
+        updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = ""
 
     videos = settings.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
     retired_ids = set()
@@ -432,24 +443,13 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
             "config": {
                 "model_ids": [IMAGE_MODEL],
                 "size": "auto",
-                "edit_size": "auto",
-                "capabilities": {"image_generation": True, "image_edit": browser_features},
+                "capabilities": {"image_generation": True, "image_edit": False},
                 "access_grants": PUBLIC_ACCESS_GRANTS,
             },
         }))
-    for connection in connections:
-        if browser_features and connection.get("id") == IMAGE_CONNECTION_ID:
-            config = connection["config"]
-            if not config.get("capabilities", {}).get("image_edit"):
-                if config.get("size") in (None, "", "1024x1024"):
-                    config["size"] = "auto"
-                config["edit_size"] = config.get("edit_size") or "auto"
-                config.setdefault("capabilities", {})["image_edit"] = True
     updates = {IMAGE_CONNECTIONS_CONFIG_KEY: connections, "image_generation.enable": True}
     if not await Config.get(IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY):
         updates[IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
-    if browser_features and not await Config.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY):
-        updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
     if enable_web_search and await Config.get("web.search.engine") in (None, ""):
         updates.update({"web.search.enable": True, "web.search.engine": SEARCH_ENGINE})
     if enable_video and any(
