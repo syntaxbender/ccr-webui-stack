@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none --entrypoint python ccr-build-speech \
-            -c 'from piper.voice import PiperVoice; assert callable(PiperVoice.load)'
+            -c 'from piper.voice import PiperVoice; from speaches.config import Config; assert callable(PiperVoice.load) and Config().preload_models'
       - name: Verify WebUI bootstrap files
         run: |
           docker run --rm --network none --entrypoint sh ccr-build-webui -ec \

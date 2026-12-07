@@ -32,7 +32,7 @@ services:
       - ccr-chat
 
   ccr-speech:
-    image: local/ccr-speech:0.8.3
+    image: local/ccr-speech:0.9.0-rc.3
     build:
       context: .
       dockerfile: Dockerfile.speech
