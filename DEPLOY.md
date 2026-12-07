@@ -116,7 +116,7 @@ Anahtarı yenilediğinde `ccr-client.env` içindeki değeri değiştir ve `syste
 podman exec ccr-webui sh -ec 'python - --sync-catalog < /opt/ccr-webui/configure_webui.py'
 ```
 
-WebUI’nin düzenleme istekleri için multipart destekleyen bir sağlayıcı bağla. OpenAI Images API için `https://api.openai.com/v1` adresi ve ayrı API anahtarıyla ikinci bir OpenAI uyumlu bağlantı oluştur, **Edit** yeteneğini aç ve varsayılan düzenleme modelini seç. API anahtarını sunucudaki yönetici paneline gir. [CCR sağlayıcı ayarları](https://ccrdesk.top/en/configuration/providers/) · [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+Görsel düzenleme için bu reponun CCR imajını kullan. WebUI başlangıçta **CCR / Codex Images** bağlantısında **Edit** yeteneğini açar ve varsayılan düzenleme modeli boşsa bağlantının ilk modelini seçer. Bir görsel yükleyip sohbette istediğin değişikliği tarif ederek bağlantıyı doğrula. [CCR sağlayıcı ayarları](https://ccrdesk.top/en/configuration/providers/) · [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
 
 <a id="eski-medya-servisinden-gecis"></a>
 

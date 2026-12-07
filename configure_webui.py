@@ -42,6 +42,8 @@ PYODIDE_IMAGE_OUTPUT = (
 )
 LEGACY_IMAGE_PROMISE = " The image generation and editing tools deliver exact pixel sizes and already attach their results."
 IMAGE_CONNECTION_ID = "ccr-codex-image"
+IMAGE_EDIT_MIGRATED = "ccr.codex_image_edit_migrated"
+IMAGE_EDIT_ENABLED = "images.edit.enable"
 IMAGE_MODEL = os.environ.get("CCR_IMAGE_MODEL", "gpt-image-2")
 CHAT_API_URL = os.environ.get("CCR_CHAT_API_URL", "http://ccr-gateway:8080/v1").rstrip("/")
 LEGACY_TOOLS_URL = "http://ccr-media:8080/v1"
@@ -294,7 +296,8 @@ async def sync_runtime_key():
     migrate_media = os.environ.get("CCR_MIGRATE_MEDIA") == "true"
     settings = await Config.get_many(
         "openai.api_base_urls", "openai.api_keys",
-        IMAGE_CONNECTIONS_CONFIG_KEY, IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY, VIDEO_CONNECTIONS_CONFIG_KEY,
+        IMAGE_CONNECTIONS_CONFIG_KEY, IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY, IMAGE_EDIT_ENABLED, IMAGE_EDIT_MIGRATED,
+        VIDEO_CONNECTIONS_CONFIG_KEY,
         VIDEO_GENERATION_DEFAULT_MODEL_CONFIG_KEY, "video_generation.enable",
         "web.search.engine", "web.search.external_web_search_url", "web.search.external_web_search_api_key",
         "audio.tts.engine", "audio.tts.openai.api_base_url", "audio.tts.openai.api_key",
@@ -311,7 +314,6 @@ async def sync_runtime_key():
 
     images = settings.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
     legacy_images = False
-    generation_only_ids = set()
     for connection in images:
         url = (connection.get("url") or "").rstrip("/")
         if connection.get("type", "openai") != "openai" or url not in (LEGACY_TOOLS_URL, CHAT_API_URL):
@@ -320,19 +322,19 @@ async def sync_runtime_key():
             legacy_images = True
             connection["url"] = CHAT_API_URL
             updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
-        # WebUI sends multipart edits, while the native Codex Images API expects JSON references.
-        if migrate_media and (url == LEGACY_TOOLS_URL or connection["id"] == IMAGE_CONNECTION_ID):
-            generation_only_ids.add(connection["id"])
-            capabilities = (connection.get("config") or {}).get("capabilities") or {}
-            if capabilities.get("image_edit"):
-                capabilities["image_edit"] = False
-                updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
+        if migrate_media and connection["id"] == IMAGE_CONNECTION_ID and not settings.get(IMAGE_EDIT_MIGRATED):
+            config = connection["config"] = connection.get("config") or {}
+            config.setdefault("capabilities", {})["image_edit"] = True
+            updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
+            updates[IMAGE_EDIT_MIGRATED] = True
+            if not settings.get(IMAGE_EDIT_ENABLED):
+                updates[IMAGE_EDIT_ENABLED] = True
+            model_ids = config.get("model_ids") or []
+            if model_ids and not settings.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY):
+                updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{model_ids[0]}"
         if connection.get("key") != key:
             connection["key"] = key
             updates[IMAGE_CONNECTIONS_CONFIG_KEY] = images
-    default_edit = settings.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY) or ""
-    if default_edit.partition(":")[0] in generation_only_ids:
-        updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = ""
 
     videos = settings.get(VIDEO_CONNECTIONS_CONFIG_KEY) or []
     retired_ids = set()
@@ -433,7 +435,9 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
         await save_model(model, existing, admin.id, "Configure CCR chat tools and model controls")
 
     connections = await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []
+    updates = {IMAGE_CONNECTIONS_CONFIG_KEY: connections, "image_generation.enable": True}
     if not any(connection.get("id") == IMAGE_CONNECTION_ID for connection in connections):
+        ccr_edit = os.environ.get("CCR_MIGRATE_MEDIA") == "true"
         connections.append(normalize_image_connection({
             "id": IMAGE_CONNECTION_ID,
             "name": "CCR / Codex Images",
@@ -443,11 +447,15 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
             "config": {
                 "model_ids": [IMAGE_MODEL],
                 "size": "auto",
-                "capabilities": {"image_generation": True, "image_edit": False},
+                "capabilities": {"image_generation": True, "image_edit": ccr_edit},
                 "access_grants": PUBLIC_ACCESS_GRANTS,
             },
         }))
-    updates = {IMAGE_CONNECTIONS_CONFIG_KEY: connections, "image_generation.enable": True}
+        if ccr_edit:
+            updates[IMAGE_EDIT_MIGRATED] = True
+            updates[IMAGE_EDIT_ENABLED] = True
+            if not await Config.get(IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY):
+                updates[IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
     if not await Config.get(IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY):
         updates[IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY] = f"{IMAGE_CONNECTION_ID}:{IMAGE_MODEL}"
     if enable_web_search and await Config.get("web.search.engine") in (None, ""):
@@ -459,7 +467,7 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
         updates["video_generation.enable"] = True
     if browser_features:
         updates.update({
-            "images.edit.enable": True,
+            IMAGE_EDIT_ENABLED: True,
             "automations.enable": True,
             "subagents.enable": True,
             "chat.tool_permissions.enable": True,

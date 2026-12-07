@@ -37,6 +37,10 @@ jobs:
           for service in ccr webui speech; do
             docker build --platform linux/amd64 -f "Dockerfile.$service" -t "ccr-build-$service" .
           done
+      - name: Test CCR image edit transport
+        run: |
+          docker run --rm --network none --entrypoint node \
+            -v "$PWD/tests:/tests:ro" ccr-build-ccr /tests/ccr_image_edits.cjs
       - name: Check Speaches CPU runtime
         run: |
           set -euo pipefail

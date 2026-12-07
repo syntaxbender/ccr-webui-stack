@@ -3,3 +3,4 @@
 !configure_webui.py
 !docker/
 !docker/webui-entrypoint.sh
+!docker/codex-image-edits.cjs

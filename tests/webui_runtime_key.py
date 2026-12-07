@@ -78,13 +78,11 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
         }
         changes = {
             images_key: [
-                {
-                    **settings[images_key][0], "url": webui.CHAT_API_URL, "key": "new-ccr",
-                    "config": {**settings[images_key][0]["config"], "capabilities": {"image_edit": False}},
-                },
+                {**settings[images_key][0], "url": webui.CHAT_API_URL, "key": "new-ccr"},
                 settings[images_key][1],
             ],
-            image_edit_default_key: "",
+            webui.IMAGE_EDIT_MIGRATED: True,
+            webui.IMAGE_EDIT_ENABLED: True,
             videos_key: [
                 {**settings[videos_key][0], "key": "", "config": {"seconds": 4, "enable": False}},
                 settings[videos_key][1],
@@ -105,6 +103,31 @@ class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):
             upsert.assert_awaited_once_with(changes)
             upsert.reset_mock()
             get_many.return_value = {**settings, **changes}
+            await webui.sync_runtime_key()
+            upsert.assert_not_awaited()
+
+    async def test_enable_ccr_edits_once_using_the_configured_model(self):
+        images_key = webui.IMAGE_CONNECTIONS_CONFIG_KEY
+        default_key = webui.IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY
+        connection = {
+            "id": webui.IMAGE_CONNECTION_ID, "url": webui.CHAT_API_URL, "key": "same-key",
+            "config": {"model_ids": ["custom-image"], "size": "1536x1024", "capabilities": {"image_edit": False}},
+        }
+        settings = {images_key: [connection], webui.IMAGE_EDIT_ENABLED: False}
+        enabled = deepcopy(connection)
+        enabled["config"]["capabilities"]["image_edit"] = True
+        with (
+            patch.dict(os.environ, {"CCR_CLIENT_KEY": "same-key", "CCR_MIGRATE_MEDIA": "true"}),
+            patch.object(webui.Config, "get_many", AsyncMock(return_value=deepcopy(settings))) as get_many,
+            patch.object(webui.Config, "upsert", AsyncMock()) as upsert,
+        ):
+            await webui.sync_runtime_key()
+            upsert.assert_awaited_once_with({
+                images_key: [enabled], webui.IMAGE_EDIT_ENABLED: True, webui.IMAGE_EDIT_MIGRATED: True,
+                default_key: f"{webui.IMAGE_CONNECTION_ID}:custom-image",
+            })
+            upsert.reset_mock()
+            get_many.return_value = {**settings, webui.IMAGE_EDIT_MIGRATED: True}
             await webui.sync_runtime_key()
             upsert.assert_not_awaited()
 

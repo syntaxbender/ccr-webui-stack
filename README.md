@@ -43,16 +43,16 @@ Başlık, etiket ve takip soruları için **Admin Settings → Tasks** bölümü
 
 ## Görsel üretimi ve düzenleme
 
-Open WebUI’nin **CCR / Codex Images** bağlantısı, görsel üretimi için CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **Codex API** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+Open WebUI’nin **CCR / Codex Images** bağlantısı, görsel üretimi ve düzenleme için CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **Codex API** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
 
 | Ayar | Konum ve davranış |
 | --- | --- |
 | Model | **Admin Settings → Images & Videos → Manage Image Connections → Model IDs**. Model kimliği CCR’dekiyle eşleşir. |
 | Boyut | Üretim bağlantısının **Size** alanı. Varsayılan `auto`. Aralık ve ölçüler sağlayıcının modeline bağlı. |
 | Kalite ve çıktı | Bağlantının **Additional Parameters** alanı, sağlayıcının kabul ettiği `quality`, `output_format`, `background` gibi alanları üretim isteğine ekler. Düzenleme desteğini seçtiğin sağlayıcı belirler. |
-| Düzenleme | **Manage Image Connections** altında multipart destekleyen bir Images bağlantısına **Edit** yeteneği ver. Referans sayısı ve formatları sağlayıcıya bağlı. |
+| Düzenleme | **Manage Image Connections** altında **Edit** yeteneğini ve varsayılan düzenleme modelini seç. Referans sayısı ve formatları sağlayıcıya bağlı. |
 
-Open WebUI 0.13.5 düzenleme referanslarını multipart gönderir. Bu kurulumdaki CCR/Codex bağlantısı JSON referansıyla düzenleme yapabiliyor ve multipart isteklerine `502` döndürüyor. Ayrı bir OpenAI Images API bağlantısı WebUI’nin multipart biçimini destekler. [WebUI düzenleme biçimi](https://docs.openwebui.com/troubleshooting/image-generation/#openai-compatible-image-edits) · [OpenAI görsel API’si](https://developers.openai.com/api/docs/guides/image-generation)
+CCR imajı, Codex’e giden multipart düzenleme isteklerindeki dosyaları JSON görsel referanslarına dönüştürür. **CCR / Codex Images** bağlantısında düzenleme bir kez etkinleştirilir. Sonraki değişiklikleri WebUI yönetim panelinden yapabilirsin. [WebUI düzenleme biçimi](https://docs.openwebui.com/troubleshooting/image-generation/#openai-compatible-image-edits)
 
 Önceki uygulama, upstream görseli istenen piksel ölçüsüne kendi içinde dönüştürüyordu. Bu sürümde nihai ölçüyü sağlayıcı belirler. Tam `1080×1350` gibi bir çıktı gerektiğinde WebUI’nin tarayıcıdaki Python aracıyla görseli yeniden boyutlandırıp **Files** sekmesinden alabilirsin.
 
