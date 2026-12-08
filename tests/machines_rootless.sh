@@ -11,12 +11,11 @@ cleanup() {
     for name in ccr-ci-machines ccr-ci-machines-api; do
       podman logs --tail 20 "$name" 2>&1 | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
     done
-    tail -n 20 "$test_root/podman.log" | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
+    journalctl --user -u podman.service --no-pager -n 20 | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
   fi
   podman rm --force --ignore ccr-ci-machines ccr-ci-machines-api >/dev/null || true
   podman ps -aq --filter label=ccr-chat.open-terminal.managed=true | xargs -r podman rm --force >/dev/null || true
   podman network rm "$network" >/dev/null || true
-  kill "$service_pid" 2>/dev/null || true
   rm -rf "$test_root"
 }
 
@@ -25,14 +24,10 @@ test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 test "$(podman info --format '{{.Host.CgroupsVersion}}')" = v2
 export MACHINES_API_KEY
 MACHINES_API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-podman system service --time 0 "unix://$test_root/engine.sock" >"$test_root/podman.log" 2>&1 &
-service_pid=$!
+systemctl --user start podman.socket
+engine_socket="$XDG_RUNTIME_DIR/podman/podman.sock"
 trap cleanup EXIT
-for attempt in {1..30}; do
-  if test -S "$test_root/engine.sock"; then break; fi
-  sleep 1
-done
-test -S "$test_root/engine.sock"
+test -S "$engine_socket"
 podman network create "$network"
 
 worker_image=localhost/ccr-build-terminal:latest
@@ -42,7 +37,7 @@ podman run -d --name ccr-ci-machines-api --network none \
   -e MACHINES_ENGINE=podman -e MACHINES_ENGINE_SOCKET=/run/engine/podman.sock \
   -e "MACHINES_WORKER_IMAGE=$worker_image" \
   -e "MACHINES_HOST_DATA_DIR=$test_root/data/terminals" \
-  -v "$test_root/engine.sock:/run/engine/podman.sock:ro" \
+  -v "$engine_socket:/run/engine/podman.sock:ro" \
   -v "$test_root/socket:/proxy" -v "$test_root/data/terminals:/workspace-data" \
   localhost/ccr-build-machines-api:latest
 

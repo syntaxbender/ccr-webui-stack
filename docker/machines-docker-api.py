@@ -1,6 +1,7 @@
 """Expose the Docker operations needed by the local Open Terminal orchestrator."""
 
 import json
+import logging
 import os
 import re
 from contextlib import asynccontextmanager
@@ -25,13 +26,14 @@ DATA = Path("/workspace-data/.terminals")
 HOST_DATA = Path(os.environ["MACHINES_HOST_DATA_DIR"]) / ".terminals"
 RAM_LIMIT = 2560 * 1024**2
 CPU_LIMIT = 2_000_000_000
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app):
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     transport = httpx.AsyncHTTPTransport(uds=ENGINE_SOCKET)
-    async with httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=30) as docker:
+    async with httpx.AsyncClient(transport=transport, base_url="http://docker", timeout=90) as docker:
         app.state.docker = docker
         yield
 
@@ -166,7 +168,8 @@ async def docker_api(request: Request, api_path: str):
             return deny()
     except (ValueError, TypeError, AttributeError):
         return JSONResponse({"message": "Invalid Docker request"}, status_code=400)
-    except (OSError, httpx.RequestError):
+    except (OSError, httpx.RequestError) as error:
+        log.warning("Engine request %s %s failed (%s): %s", method, endpoint, type(error).__name__, error)
         return JSONResponse({"message": "Local Docker request failed"}, status_code=502)
     if isinstance(result, Response):
         return result

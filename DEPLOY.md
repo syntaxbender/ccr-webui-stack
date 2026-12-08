@@ -19,7 +19,7 @@ Speaches CPU imajı, Piper modellerini ilk çalıştırmada indirir ve konuşma 
 
 ## Build ve GHCR
 
-[GitHub Actions workflow’u](.github/workflows/publish.yml), public repodaki standart `ubuntu-latest` runner’da CCR, WebUI, Speaches, Open Terminal ve Podman API aracısını build eder. Terminal yaşam döngüsü testi rootless Podman üzerinde çalışır. `main` üzerindeki beş imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra `latest` etiketleri ilerletilir. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
+[GitHub Actions workflow’u](.github/workflows/publish.yml), public repo için standart GitHub-hosted runner’larda CCR, WebUI, Speaches, Open Terminal ve Podman API aracısını build eder. Terminal yaşam döngüsü testi `ubuntu-24.04` üzerinde rootless Podman ve systemd kullanıcı soketiyle çalışır. `main` üzerindeki beş imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra `latest` etiketleri ilerletilir. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
 
 Yeni GHCR paketleri ilk yayında private açılır. **`ccr-webui-stack-terminal`** ve **`ccr-webui-stack-machines-api`** için **Package settings → Change visibility → Public** ayarını yap. Public olduktan sonra sunucu anonim çekebilir. Terminals yöneticisi upstream GHCR imajından gelir ve kendi lisansına tabidir. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/v0.5.2/LICENSE)
 
