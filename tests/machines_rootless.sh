@@ -8,6 +8,7 @@ network=ccr-machines-workspaces
 cleanup() {
   local exit_code=$?
   if ((exit_code != 0)); then
+    podman ps -a --filter label=ccr-chat.open-terminal.managed=true --format '{{.Names}} {{.Status}}' || true
     for name in ccr-ci-machines ccr-ci-machines-api; do
       podman logs --tail 20 "$name" 2>&1 | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
     done
@@ -102,6 +103,8 @@ call(templates, "POST", {"id": template, "data": {
     "memory_limit": "2560Mi",
 }})
 try:
+    call(f"{templates}/{template}/start", "POST", {"user_id": "user-a"})
+    print("The first rootless worker is ready on the workspace network.", flush=True)
     execute("user-a", 'set -eu; test "$(id -u)" = 1000; test ! -S /var/run/docker.sock; '
                       'test ! -S /run/engine/podman.sock; '
                       'test "$(cat /sys/fs/cgroup/memory.max)" = 2684354560; '

@@ -136,6 +136,11 @@ async def container_operation(docker, version, method, identifier, suffix):
     ):
         return deny()
     if method == "GET" and suffix == "/json":
+        # Podman can report "bridge" for a named network. Terminals uses
+        # Docker's network name here to route directly to the worker.
+        if ROOTLESS_PODMAN and NETWORK in info.get("NetworkSettings", {}).get("Networks", {}):
+            info["HostConfig"]["NetworkMode"] = NETWORK
+            return JSONResponse(info)
         return inspected
     container_id = info["Id"]
     if method == "POST" and suffix == "/start":
