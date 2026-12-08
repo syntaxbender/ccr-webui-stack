@@ -54,7 +54,7 @@ curl --silent --fail --unix-socket "$test_root/socket/docker.sock" http://localh
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' \
   --unix-socket "$test_root/socket/docker.sock" http://localhost/containers/ccr-ci-machines-api/json)" = 403
 
-podman run -d --name ccr-ci-machines --network "$network" -p 127.0.0.1::3000 \
+podman run -d --name ccr-ci-machines --network "$network" \
   --userns keep-id:uid=1000,gid=1000 --user 1000:1000 --read-only \
   --cap-drop ALL --security-opt no-new-privileges \
   -e MACHINES_API_KEY -e DOCKER_HOST=unix:///proxy/docker.sock \
@@ -64,16 +64,15 @@ podman run -d --name ccr-ci-machines --network "$network" -p 127.0.0.1::3000 \
   -e "MACHINES_DOCKER_HOST_DATA_DIR=$test_root/data/terminals" \
   -v "$test_root/data:/app/data:z" -v "$test_root/socket:/proxy:z" \
   ghcr.io/open-webui/terminals:0.5.2
-export MACHINES_TEST_URL
-MACHINES_TEST_URL="http://$(podman port ccr-ci-machines 3000/tcp)"
-python3 - <<'PY'
+podman exec -i ccr-ci-machines python - <<'PY'
+from http.client import HTTPException
 import json
 import os
 import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-base = os.environ["MACHINES_TEST_URL"]
+base = "http://127.0.0.1:3000"
 key = os.environ["MACHINES_API_KEY"]
 templates = "/api/v1/machines/templates"
 template = "rootless-ci"
@@ -95,7 +94,7 @@ for attempt in range(40):
     try:
         if call("/health")["status"]:
             break
-    except URLError:
+    except (URLError, HTTPException, ConnectionError, TimeoutError):
         pass
     time.sleep(1)
 else:

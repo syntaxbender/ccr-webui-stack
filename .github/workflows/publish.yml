@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           logfile="$RUNNER_TEMP/machines-rootless.log"
           if ! bash tests/machines_rootless.sh 2>&1 | tee "$logfile"; then
-            reason=$(awk '/failed at line|Error|Traceback|denied|unable|cannot|could not/ {print}' "$logfile" | tail -n 10)
+            reason=$(awk '/failed at line|[Ee]rror|Traceback|denied|unable|cannot|could not|File "<stdin>"/ {print}' "$logfile" | tail -n 12)
             reason=${reason//%/%25}
             reason=${reason//$'\r'/%0D}
             reason=${reason//$'\n'/%0A}
