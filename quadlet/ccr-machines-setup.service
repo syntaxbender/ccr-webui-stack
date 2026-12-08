@@ -1,0 +1,8 @@
+[Unit]
+Description=Prepare the rootless Open Terminal workspaces
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/install -d -m 0700 %t/ccr-machines %h/containers/ccrstack/machines/terminals
+ExecStart=/usr/bin/podman network create --ignore --driver bridge ccr-machines-workspaces

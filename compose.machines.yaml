@@ -1,0 +1,67 @@
+services:
+  machines:
+    image: ghcr.io/open-webui/terminals:0.5.2
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file:
+      - secrets/machines.env
+    environment:
+      DOCKER_HOST: unix:///proxy/docker.sock
+      MACHINES_BACKEND: docker
+      MACHINES_ENABLE_UI: "false"
+      MACHINES_IMAGE: local/ccr-open-terminal:dev
+      MACHINES_IMAGE_PULL_POLICY: Never
+      MACHINES_ALLOWED_IMAGES: local/ccr-open-terminal:dev
+      MACHINES_DOCKER_NETWORK: ccr-machines-workspaces
+      MACHINES_DOCKER_CONTAINER_NAME_PREFIX: ccr-machine
+      MACHINES_DOCKER_DATA_DIR: /app/data/terminals
+      MACHINES_DOCKER_HOST_DATA_DIR: ${PWD}/secrets/machines/data/terminals
+      MACHINES_IDLE_TIMEOUT_MINUTES: "10"
+      MACHINES_RETENTION_PERIOD_MINUTES: "43200"
+      MACHINES_MAX_CPU: "2"
+      MACHINES_MAX_MEMORY: 2560Mi
+    volumes:
+      - ./secrets/machines/data:/app/data
+      - ./secrets/machines/socket:/proxy
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+    networks:
+      - terminal
+      - machine-workspaces
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health',timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+    depends_on:
+      machines-docker-api:
+        condition: service_healthy
+
+  machines-docker-api:
+    image: local/ccr-machines-api:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.machines-api
+    restart: unless-stopped
+    user: "1000:1000"
+    group_add:
+      - "${MACHINES_DOCKER_GID:-999}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      MACHINES_HOST_DATA_DIR: ${PWD}/secrets/machines/data/terminals
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./secrets/machines/socket:/proxy
+      - ./secrets/machines/data/terminals:/workspace-data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+
+networks:
+  machine-workspaces:
+    name: ccr-machines-workspaces

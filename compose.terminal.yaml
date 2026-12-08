@@ -1,0 +1,58 @@
+services:
+  webui:
+    networks:
+      - ccr-chat
+      - terminal
+
+  open-terminal:
+    image: local/ccr-open-terminal:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.terminal
+      args:
+        - OPEN_TERMINAL_BASE_IMAGE
+        - DOTNET_SDK_PACKAGE
+    environment:
+      OPEN_TERMINAL_API_KEY_FILE: /run/secrets/open_terminal_api_key
+      OPEN_TERMINAL_CORS_ALLOWED_ORIGINS: ${OPEN_TERMINAL_CORS_ALLOWED_ORIGINS:-http://127.0.0.1:3090,http://localhost:3090}
+      OPEN_TERMINAL_ENABLE_AGENTS: ${OPEN_TERMINAL_ENABLE_AGENTS:-false}
+      OPEN_TERMINAL_ENABLE_BROWSER: ${OPEN_TERMINAL_ENABLE_BROWSER:-false}
+      OPEN_TERMINAL_ENABLE_DESKTOP: ${OPEN_TERMINAL_ENABLE_DESKTOP:-false}
+      OPEN_TERMINAL_FILE_BROWSER_ROOT: /home/user
+      OPEN_TERMINAL_EXECUTE_TIMEOUT: ${OPEN_TERMINAL_EXECUTE_TIMEOUT:-5}
+    secrets:
+      - open_terminal_api_key
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: ${OPEN_TERMINAL_CPUS:-2}
+    mem_limit: ${OPEN_TERMINAL_MEMORY:-2560m}
+    pids_limit: ${OPEN_TERMINAL_PIDS_LIMIT:-256}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8000/health]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,mode=1777
+      - /run:rw,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - terminal-data:/home/user
+    networks:
+      - terminal
+
+volumes:
+  terminal-data:
+
+secrets:
+  open_terminal_api_key:
+    file: secrets/open-terminal.key
+
+networks:
+  terminal:
+    internal: ${OPEN_TERMINAL_OFFLINE:-false}

@@ -1,0 +1,30 @@
+ARG OPEN_TERMINAL_BASE_IMAGE=ghcr.io/open-webui/open-terminal@sha256:7573ee1240e3d175b768beeb5d93cd9448e55a3533739a3f12777d32e7b23fd3
+FROM ${OPEN_TERMINAL_BASE_IMAGE}
+
+LABEL org.opencontainers.image.source="https://github.com/syntaxbender/ccr-webui-stack"
+
+ARG DOTNET_SDK_PACKAGE=dotnet-sdk-10.0
+USER root
+
+RUN set -eux; \
+    . /etc/os-release; \
+    curl -fsSL "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb" \
+        -o /tmp/packages-microsoft-prod.deb; \
+    dpkg -i /tmp/packages-microsoft-prod.deb; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        golang-go rustc cargo default-jdk-headless maven \
+        "${DOTNET_SDK_PACKAGE}" powershell \
+        php-cli composer php-bcmath php-curl php-intl php-mbstring \
+        php-mysql php-sqlite3 php-xml php-zip; \
+    rm -rf /var/lib/apt/lists/* /tmp/packages-microsoft-prod.deb; \
+    sed -i '/^user ALL=(ALL) NOPASSWD:ALL$/d' /etc/sudoers; \
+    chmod a-s /usr/bin/sudo; \
+    if test -n "$(getcap /usr/local/bin/python3-ot)"; then \
+        setcap -r /usr/local/bin/python3-ot; \
+    fi
+
+USER user
+WORKDIR /home/user
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-terminal"]
+CMD ["run", "--host", "0.0.0.0", "--port", "8000"]

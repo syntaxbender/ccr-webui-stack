@@ -7,16 +7,23 @@
 | CCR | `ghcr.io/syntaxbender/ccr-webui-stack-ccr:latest` | `ccr-data` → `/data` |
 | Open WebUI | `ghcr.io/syntaxbender/ccr-webui-stack-webui:latest` | `ccr-chat_webui-data` → `/app/backend/data` |
 | Speaches CPU | `ghcr.io/syntaxbender/ccr-webui-stack-speech:latest` | `ccr-speech-data` → `/home/ubuntu/.cache/huggingface/hub` |
+| Terminals yöneticisi | `ghcr.io/open-webui/terminals:0.5.2` | `~/containers/ccrstack/machines` → `/app/data` |
+| Podman API aracısı | `ghcr.io/syntaxbender/ccr-webui-stack-machines-api:latest` | Kullanıcı runtime soketi ve çalışma dizinleri |
+| İsteğe bağlı Open Terminal | `ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest` | Kullanıcının ayrı proje dizini → `/home/user` |
 
 CCR hacminde yönlendirici ayarları, Codex oturumu, istemci anahtarları, kotalar ve istek logları bulunur. WebUI hacminde kullanıcılar, sohbetler, bellek, yüklenen dosyalar, ayarlar ve oturum için kullanılan WebUI anahtarı bulunur. Aynı hacimler her yeniden başlatmada bağlanır. Canlı bir sohbet akışı servis yeniden başlarsa kesilebilir.
 
-Üç `.container` dosyası kalıcı hacimleri doğrudan adlarıyla bağlar. Her servis başlamadan önce `podman volume exists` ile kendi hacmini kontrol eder. Hacim eksikse başlangıç hata verir. Ortak ağ dördüncü Quadlet dosyasında tanımlanır. [Podman hacim kontrolü](https://docs.podman.io/en/stable/markdown/podman-volume-exists.1.html)
+CCR, WebUI ve Speaches, adlandırılmış hacimlerini bağlamadan önce `podman volume exists` ile kontrol eder. Terminals ayarları, şablonları ve çalışma dizinleri `~/containers/ccrstack/machines` altında bulunur. Bu dizini taşırken veritabanı ile proje dizinlerini birlikte yedekle. [Podman hacim kontrolü](https://docs.podman.io/en/stable/markdown/podman-volume-exists.1.html)
 
 Speaches CPU imajı, Piper modellerini ilk çalıştırmada indirir ve konuşma hacminde önbelleğe alır. WebUI ilk ses indirmesiyle paralel başlar. Speaches yalnızca container ağında dinler. [Speaches CPU kurulumu](https://speaches.ai/installation/)
 
 ## Build ve GHCR
 
-[GitHub Actions workflow’u](.github/workflows/publish.yml), public repodaki standart `ubuntu-latest` runner’da üç imajı build eder. `main` üzerinde testlerden geçen commit hem `sha-<tam-commit>` hem `latest` etiketiyle GitHub Container Registry’ye gönderilir. Registry yayını için workflow’un kendi `GITHUB_TOKEN` yetkisi kullanılır. İlk yayından sonra GitHub’da yeni paketin **Package settings → Change visibility → Public** ayarını yap. Public paketler hosttan anonim çekilebilir. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+[GitHub Actions workflow’u](.github/workflows/publish.yml), public repodaki standart `ubuntu-latest` runner’da CCR, WebUI, Speaches, Open Terminal ve Podman API aracısını build eder. Terminal yaşam döngüsü testi rootless Podman üzerinde çalışır. `main` üzerindeki beş imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra `latest` etiketleri ilerletilir. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
+
+Yeni GHCR paketleri ilk yayında private açılır. **`ccr-webui-stack-terminal`** ve **`ccr-webui-stack-machines-api`** için **Package settings → Change visibility → Public** ayarını yap. Public olduktan sonra sunucu anonim çekebilir. Terminals yöneticisi upstream GHCR imajından gelir ve kendi lisansına tabidir. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/v0.5.2/LICENSE)
+
+Terminal araçlarını değiştirmek için `Dockerfile.terminal` dosyasını düzenle. `OPEN_TERMINAL_BASE_IMAGE` ve `DOTNET_SDK_PACKAGE` build argümanları, aynı isimli GitHub Actions repository variables ile de ayarlanabilir. Quadlet imaj referanslarında yayın etiketi kullanılır ve digest değiştiğinde Podman yeni imajı çeker. `sha-…` etiketi belirli bir yayına dönmek için kullanılabilir.
 
 ## İlk geçişte Docker verisini taşı
 
@@ -75,11 +82,15 @@ touch "$HOME/.config/ccr-webui-stack/ccr.env" \
 chmod 600 "$HOME/.config/ccr-webui-stack/"*.env
 ```
 
+`quadlet-services` ile dağıtım yapıyorsan `quadlet-containers/ccrstack` ağacını mevcut rollout yöntemiyle yükle. Bu ağaç `ccr-router.env`, `ccr-webui.env` ve `ccr-speech.env` dosyalarını `~/.config/containers/systemd` altında bekler. Bu kurulumda `CCR_CLIENT_KEY`, `ccr-webui.env` içine yazılır. Aşağıdaki yükleme komutları bu reponun tek başına kullanıldığı kurulum içindir.
+
 Quadlet tanımlarını yükle ve önce CCR’yi başlat. Taşınan hacimler mevcut ayarları getirir.
 
 ```sh
 install -m 0644 quadlet/*.container quadlet/*.network \
   "$HOME/.config/containers/systemd/"
+install -D -m 0644 quadlet/ccr-machines-setup.service \
+  "$HOME/.config/systemd/user/ccr-machines-setup.service"
 systemctl --user daemon-reload
 systemctl --user start ccr-router.service
 ```
@@ -103,6 +114,31 @@ podman exec ccr-webui sh -ec 'python - --browser-features < /opt/ccr-webui/confi
 ```
 
 Anahtarı yenilediğinde `ccr-client.env` içindeki değeri değiştir ve `systemctl --user restart ccr-webui.service` çalıştır. Açılışta WebUI, CCR adresine bağlı sohbet ve görsel bağlantılarındaki anahtarı günceller.
+
+## Kişisel Open Terminal’i etkinleştir
+
+Komutları diğer servislerin de sahibi olan linger kullanıcısı `ccrstack` oturumunda yürüt. Terminals anahtarını sunucuda bir kez üret ve sonraki dağıtımlarda aynı dosyayı koru. Quadlet birimleri bu dosya oluşturulduğunda etkinleşir.
+
+```sh
+umask 077
+mkdir -p "$HOME/.config/containers/systemd"
+machines_env="$HOME/.config/containers/systemd/ccr-machines.env"
+if [ ! -e "$machines_env" ]; then
+  key=$(openssl rand -hex 32) || exit 1
+  printf 'MACHINES_API_KEY=%s\n' "$key" > "$machines_env"
+  unset key
+fi
+chmod 0600 "$machines_env"
+systemctl --user enable --now podman.socket
+systemctl --user daemon-reload
+systemctl --user start ccr-machines.service
+```
+
+WebUI’de **Admin Settings → Integrations → Machines** altında bir **Terminals** bağlantısı ekle. URL `http://ccr-machines:3000`, kimlik doğrulama **Bearer**, anahtar `ccr-machines.env` içindeki değerdir. Bağlantıyı kullanacak hesaplara veya gruplara erişim ver. Yeni makine şablonunda **User** kapsamını ve `ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest` imajını seç. Servis varsayılanları **2 CPU**, **2,5 GiB RAM**, **10 dakika idle** ve **30 gün dosya saklama** uygular. Saklama süresi son makine kullanımına göre hesaplanır. [Terminals şablonları](https://github.com/open-webui/terminals#templates)
+
+Podman soketi yalnızca ağsız `ccr-machines-api` birimine bağlanır. WebUI, CCR, Speech, Terminals ve çalışma konteynerleri ham Podman soketini almaz. Aracı izin verilen GHCR worker imajını çekebilir ve yalnızca terminal konteynerlerini yönetebilir. Podman’ın soket için önerdiği `SecurityLabelDisable` yalnızca aracıya uygulanır. Worker’ların `/home/user` dizini, rootless `keep-id` ile servis kullanıcısının dosya sahipliğine eşlenir. [Podman soket güvenliği](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html#security) · [Podman kullanıcı eşlemesi](https://docs.podman.io/en/latest/markdown/podman-run.1.html#userns-mode)
+
+`ccr-machines.env`, CCR istemci anahtarı, uygulama `.env` dosyaları, Codex oturumu ve veri yedekleri sunucuda kalır. Bunları Quadlet reposuna, container build bağlamına veya GHCR’ye koyma.
 
 <a id="ccr-gorsel-apisini-bagla"></a>
 
@@ -146,7 +182,7 @@ Eski WebUI ayarlarında arama DDGS’ye, seslendirme Speaches’e ve görsel ba�
 
 ## Otomatik güncelleme ve servis logları
 
-Üç Quadlet `AutoUpdate=registry` ile `latest` etiketini izler. Linger sayesinde user timer, kullanıcı oturumu kapalıyken de çalışır. Güncelleme konteynerleri yeniden başlatır ve mevcut hacimleri tekrar bağlar. Quadlet veya `.env` değişikliklerini sunucuda uygula ve ilgili user service’i yeniden başlat.
+Sabit servislerin `AutoUpdate=registry` ayarı Quadlet’te belirtilen etiketi izler. Linger sayesinde user timer oturum kapalıyken de çalışır. Güncelleme mevcut veri dizinlerini tekrar bağlar. Open Terminal worker’larını doğrudan Terminals oluşturur. Yeni bir worker gerektiğinde orchestrator, GHCR’deki `latest` etiketini en fazla beş dakikada bir yeniden kontrol eder. Aktif ortamlar bir sonraki oluşturulmalarında yeni imajı alır. Quadlet veya `.env` değişikliklerini sunucuda uygula ve ilgili user service’i yeniden başlat.
 
 ```sh
 systemctl --user enable --now podman-auto-update.timer

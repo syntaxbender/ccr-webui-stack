@@ -1,0 +1,35 @@
+[Unit]
+Description=Restricted Podman API for Open Terminal workers
+Requires=podman.socket ccr-machines-setup.service
+After=podman.socket ccr-machines-setup.service
+ConditionPathExists=%h/.config/containers/systemd/ccr-machines.env
+
+[Container]
+ContainerName=ccr-machines-api
+Image=ghcr.io/syntaxbender/ccr-webui-stack-machines-api:latest
+AutoUpdate=registry
+Network=none
+UserNS=keep-id:uid=1000,gid=1000
+User=1000:1000
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+SecurityLabelDisable=true
+Environment=MACHINES_ENGINE=podman
+Environment=MACHINES_ENGINE_SOCKET=/run/engine/podman.sock
+Environment=MACHINES_WORKER_IMAGE=ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest
+Environment=MACHINES_HOST_DATA_DIR=%h/containers/ccrstack/machines/terminals
+Volume=%t/podman/podman.sock:/run/engine/podman.sock:ro
+Volume=%t/ccr-machines:/proxy
+Volume=%h/containers/ccrstack/machines/terminals:/workspace-data
+Tmpfs=/tmp:rw,nosuid,nodev,noexec
+LogDriver=journald
+Notify=healthy
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

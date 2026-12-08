@@ -87,6 +87,42 @@ Bir CSV yükledikten sonra kullanabileceğin örnek istek
 
 > Bu CSV’yi Python ile analiz et. Eksik satırları temizle, özet istatistikleri göster ve sonucu `/mnt/uploads/ozet.xlsx` olarak kaydet. Ardından en önemli bulguyu grafikle göster.
 
+## Open Terminal geliştirme makinesi
+
+`compose.terminal.yaml`, mevcut Compose kurulumuna isteğe bağlı bir Open Terminal servisi ekler. Linux ortamında Bash, Git, Python, Node.js, C++, Go, Rust/Cargo, Java/Maven, .NET, PowerShell 7, PHP ve Composer bulunur. Next.js ve Laravel bağımlılıkları proje içinde kurulur. Windows `cmd.exe` ve `.bat` için WebUI’ye bir Windows makinesi bağlanabilir.
+
+Terminal bağlantısı için yerel ve Git tarafından yok sayılan `secrets/open-terminal.key` dosyasına rastgele bir anahtar yaz. Bu dosya, konteynerin UID 1000 kullanıcısı tarafından okunabilmeli. Mevcut CCR istemci anahtarını WebUI’ye vermeye devam et ve terminali şu şekilde başlat.
+
+```sh
+docker compose -f compose.yaml -f compose.terminal.yaml up -d --build webui open-terminal
+```
+
+**Admin Settings → Integrations → Machines** altında `http://open-terminal:8000` adresini Bearer anahtarıyla ekle ve erişimi yönetici hesaplarına sınırla. Sohbetin makine menüsünden terminali seç. [Open Terminal bağlantısı](https://docs.openwebui.com/features/open-terminal/setup/connecting/)
+
+Open Terminal, sohbetler arasında aynı konteyneri ve çalışma alanını kullanır. Projeler `terminal-data` hacmindeki `/home/user` altında kalır ve konteyner yeniden oluşturulduğunda korunur. Hacmi ayrıca silersen bu dosyalar da silinir. Çalışan komutlar, açık shell oturumları ve `/tmp` içeriği konteyner durduğunda kaybolur.
+
+Terminal, UID/GID `1000:1000` ile ayrıcalıksız çalışır. Linux capability’leri kaldırılır, `no-new-privileges` uygulanır ve kök dosya sistemi salt okunurdur. Projeler için `/home/user`, geçici dosyalar için `/tmp` ve `/run` yazılabilir. Terminal anahtarı salt okunur bağlanır. Docker araçları baz imajda bulunur. İçeride Docker daemon çalıştırılmaz ve host Docker soketi bağlanmaz. Tarayıcı, masaüstü ve ayrı ajan servisleri varsayılan olarak kapalıdır.
+
+Varsayılan sınırlar 2 CPU, 2,5 GiB RAM (`2560m`) ve 256 süreçtir. RAM sınırı önceden bellek ayırmaz. Bu sınırlar `OPEN_TERMINAL_CPUS`, `OPEN_TERMINAL_MEMORY` ve `OPEN_TERMINAL_PIDS_LIMIT` ile değiştirilebilir.
+
+Terminal ile WebUI ayrı bir Docker ağı üzerinden haberleşir. Terminal host portu yayınlamaz. Paket indirmek için dış ağ açık gelir. Çevrimdışı çalıştırmak için Compose ortamında `OPEN_TERMINAL_OFFLINE=true` ayarlanabilir. Ağ ayarını değiştirmek, terminal ağını yeniden oluşturmayı gerektirir. [Open Terminal güvenliği](https://docs.openwebui.com/features/open-terminal/advanced/security/)
+
+### Kullanıcı başına çalışma alanı
+
+`compose.machines.yaml` ayrı bir Terminals orchestrator ekler. **Open Terminal (Kişisel)** şablonu her kullanıcı için ayrı `/home/user` oluşturur. Konteyner ilk istekte açılır ve 10 dakika boşta kalınca kaldırılır. Proje dosyaları `secrets/machines/data/terminals/` altında son kullanımdan itibaren 30 gün saklanır. Eski ortak terminalin dosyaları kendi `terminal-data` hacmindedir.
+
+Yerel `secrets/machines.env` dosyasına rastgele bir `MACHINES_API_KEY` yaz. Proje dizininden şu komutu çalıştır. `MACHINES_DOCKER_GID` bu hostun Docker soket grubuna göre ayarlanır.
+
+```sh
+mkdir -p secrets/machines/data/terminals secrets/machines/socket
+MACHINES_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" \
+  docker compose -f compose.yaml -f compose.terminal.yaml -f compose.machines.yaml up -d machines
+```
+
+WebUI’de **Admin Settings → Integrations → Machines** altında `http://machines:3000` adresini Terminals bağlantısı olarak Bearer anahtarıyla ekle. `user` kapsamlı şablon için `local/ccr-open-terminal:dev`, `idle_timeout_minutes: 10`, `retention_period_minutes: 43200` ve `memory_limit: 2560Mi` kullan. Bağlantı erişimi varsayılan olarak yönetici hesaplarıyla sınırlıdır.
+
+Host Docker soketi yalnızca ağ arayüzü olmayan API aracısına bağlıdır. Orchestrator ona ayrı bir Unix soketiyle ulaşır. Aracı, işlemleri bu kurulumun konteynerleri ve seçili imajla sınırlar. Çalışma konteynerleri UID/GID `1000:1000`, salt okunur kök dosya sistemi, düşürülmüş capability’ler ve Docker soketi olmadan başlar. [Resmî Terminals kurulumu](https://github.com/open-webui/terminals#quick-start)
+
 ## Dikte, seslendirme ve standart sesli sohbet
 
 - Mikrofon ve yüklenen ses için yerel Faster Whisper **`base`** kullanılır. **Admin Settings → Audio → Speech-to-Text** bölümünden Whisper modeli değiştirilebilir. Kullanıcı dil seçimini **Settings → Audio** altında yapabilir.

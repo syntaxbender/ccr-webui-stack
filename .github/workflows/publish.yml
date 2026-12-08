@@ -13,76 +13,120 @@ concurrency:
 jobs:
   images:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: docker
+            services: ccr webui speech
+          - engine: podman
+            services: terminal machines-api
+    env:
+      ENGINE: ${{ matrix.engine }}
+      SERVICES: ${{ matrix.services }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Authenticate with GHCR
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare rootless Podman
+        if: matrix.engine == 'podman'
         run: |
           set -euo pipefail
-          if ! printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin; then
-            printf '%s\n' '::error title=GHCR login failed::The workflow token could not authenticate to ghcr.io.'
-            exit 1
+          if ! command -v podman >/dev/null || ! command -v newuidmap >/dev/null || ! command -v slirp4netns >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman uidmap slirp4netns
           fi
-      - name: Build all three images
+          user=$(id -un)
+          if ! awk -F: -v user="$user" '$1 == user && $3 >= 65536 {ok=1} END {exit !ok}' /etc/subuid /etc/subgid; then
+            sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 "$user"
+          fi
+          sudo loginctl enable-linger "$user"
+          sudo systemctl start "user@$(id -u).service"
+          runtime_dir="/run/user/$(id -u)"
+          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\n' "$runtime_dir" "$runtime_dir" >> "$GITHUB_ENV"
+      - name: Build images
+        env:
+          OPEN_TERMINAL_BASE_IMAGE: ${{ vars.OPEN_TERMINAL_BASE_IMAGE }}
+          DOTNET_SDK_PACKAGE: ${{ vars.DOTNET_SDK_PACKAGE }}
         run: |
           set -euo pipefail
-          for service in ccr webui speech; do
-            docker build --platform linux/amd64 -f "Dockerfile.$service" -t "ccr-build-$service" .
+          pull=(--pull)
+          if [[ "$ENGINE" == podman ]]; then
+            pull=(--pull=always)
+          fi
+          for service in $SERVICES; do
+            build_args=()
+            if [[ "$service" == terminal ]]; then
+              if [[ -n "$OPEN_TERMINAL_BASE_IMAGE" ]]; then
+                build_args+=(--build-arg "OPEN_TERMINAL_BASE_IMAGE=$OPEN_TERMINAL_BASE_IMAGE")
+              fi
+              if [[ -n "$DOTNET_SDK_PACKAGE" ]]; then
+                build_args+=(--build-arg "DOTNET_SDK_PACKAGE=$DOTNET_SDK_PACKAGE")
+              fi
+            fi
+            "$ENGINE" build "${pull[@]}" --platform linux/amd64 "${build_args[@]}" -f "Dockerfile.$service" -t "ccr-build-$service" .
           done
       - name: Test CCR image edit transport
+        if: matrix.engine == 'docker'
         run: |
           docker run --rm --network none --entrypoint node \
             -v "$PWD/tests:/tests:ro" ccr-build-ccr /tests/ccr_image_edits.cjs
       - name: Check Speaches CPU runtime
+        if: matrix.engine == 'docker'
         run: |
-          set -euo pipefail
           docker run --rm --network none --entrypoint python ccr-build-speech \
             -c 'from piper.voice import PiperVoice; from speaches.config import Config; assert callable(PiperVoice.load) and Config().preload_models'
       - name: Verify WebUI bootstrap files
+        if: matrix.engine == 'docker'
         run: |
+          set -euo pipefail
           docker run --rm --network none --entrypoint sh ccr-build-webui -ec \
             'test -x /opt/ccr-webui/start && python -m py_compile /opt/ccr-webui/configure_webui.py'
           docker run --rm --network none --entrypoint python \
             -e PYTHONPATH=/app/backend:/opt/ccr-webui -v "$PWD/tests:/tests:ro" ccr-build-webui \
             /tests/webui_runtime_key.py
-      - name: Publish SHA and latest to GHCR
+      - name: Verify rootless Podman terminal lifecycle
+        if: matrix.engine == 'podman'
+        run: bash tests/machines_rootless.sh
+      - name: Publish commit images to GHCR
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          push_image() {
-            local image=$1 push_log
-            push_log=$(mktemp)
-            if docker push "$image" 2>&1 | tee "$push_log"; then
-              rm -f "$push_log"
-              return
-            fi
-            local detail
-            detail=$(awk '/denied|unauthorized|forbidden|not allowed|too large|Error|error|failed/ {line=$0} END {print line}' "$push_log")
-            rm -f "$push_log"
-            printf '::error title=GHCR push failed (%s)::%s\n' "$image" "${detail:-No registry error detail was returned}"
-            exit 1
-          }
+          printf '%s' "$GHCR_TOKEN" | "$ENGINE" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for service in ccr webui speech; do
-            image="$prefix-$service"
-            docker tag "ccr-build-$service" "$image:sha-$GITHUB_SHA"
-            push_image "$image:sha-$GITHUB_SHA"
+          for service in $SERVICES; do
+            image="$prefix-$service:sha-$GITHUB_SHA"
+            "$ENGINE" tag "ccr-build-$service" "$image"
+            "$ENGINE" push "$image"
           done
+
+  latest:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Promote tested images to latest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
           main_sha=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
-          if [ "$main_sha" != "$GITHUB_SHA" ]; then
-            printf '%s\n' 'A newer commit is on main. Leaving latest unchanged.'
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            printf '%s\n' 'Main advanced. Skipping latest promotion for this commit.'
             exit 0
           fi
-          for service in ccr webui speech; do
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for service in ccr webui speech terminal machines-api; do
             image="$prefix-$service"
-            docker tag "$image:sha-$GITHUB_SHA" "$image:latest"
-            push_image "$image:latest"
+            docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:sha-$GITHUB_SHA"
           done

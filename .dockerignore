@@ -4,3 +4,4 @@
 !docker/
 !docker/webui-entrypoint.sh
 !docker/codex-image-edits.cjs
+!docker/machines-docker-api.py
