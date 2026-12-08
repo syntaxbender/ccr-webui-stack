@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 test_root=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ccr-machines.XXXXXXXX")
 mkdir -p "$test_root/socket" "$test_root/data/terminals"
 network=ccr-machines-workspaces
 
 cleanup() {
+  local exit_code=$?
+  if ((exit_code != 0)); then
+    for name in ccr-ci-machines ccr-ci-machines-api; do
+      podman logs --tail 20 "$name" 2>&1 | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
+    done
+    tail -n 20 "$test_root/podman.log" | sed "s/$MACHINES_API_KEY/[redacted]/g" || true
+  fi
   podman rm --force --ignore ccr-ci-machines ccr-ci-machines-api >/dev/null || true
   podman ps -aq --filter label=ccr-chat.open-terminal.managed=true | xargs -r podman rm --force >/dev/null || true
   podman network rm "$network" >/dev/null || true
@@ -13,6 +20,7 @@ cleanup() {
   rm -rf "$test_root"
 }
 
+trap 'printf "Rootless lifecycle check failed at line %s\n" "$LINENO" >&2' ERR
 test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 test "$(podman info --format '{{.Host.CgroupsVersion}}')" = v2
 export MACHINES_API_KEY

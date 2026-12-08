@@ -41,9 +41,11 @@ jobs:
             sudo apt-get install -y podman uidmap slirp4netns
           fi
           user=$(id -un)
-          if ! awk -F: -v user="$user" '$1 == user && $3 >= 65536 {ok=1} END {exit !ok}' /etc/subuid /etc/subgid; then
-            sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 "$user"
-          fi
+          for map in uid gid; do
+            if ! awk -F: -v user="$user" '$1 == user && $3 >= 65536 {ok=1} END {exit !ok}' "/etc/sub$map"; then
+              sudo usermod "--add-sub${map}s" 200000-265535 "$user"
+            fi
+          done
           sudo loginctl enable-linger "$user"
           sudo systemctl start "user@$(id -u).service"
           runtime_dir="/run/user/$(id -u)"
@@ -91,7 +93,17 @@ jobs:
             /tests/webui_runtime_key.py
       - name: Verify rootless Podman terminal lifecycle
         if: matrix.engine == 'podman'
-        run: bash tests/machines_rootless.sh
+        run: |
+          set -euo pipefail
+          logfile="$RUNNER_TEMP/machines-rootless.log"
+          if ! bash tests/machines_rootless.sh 2>&1 | tee "$logfile"; then
+            reason=$(awk '/failed at line|Error|Traceback|denied|unable|cannot|could not/ {print}' "$logfile" | tail -n 10)
+            reason=${reason//%/%25}
+            reason=${reason//$'\r'/%0D}
+            reason=${reason//$'\n'/%0A}
+            printf '::error title=Rootless terminal lifecycle::%s\n' "${reason:-See test output}"
+            exit 1
+          fi
       - name: Publish commit images to GHCR
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
