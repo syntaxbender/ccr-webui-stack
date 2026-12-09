@@ -5,6 +5,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const clientKey = 'ccr-fixture-client';
 const limitedKey = 'ccr-fixture-image-limit';
+const unlimitedKey = 'ccr-fixture-without-limit';
 const providerKey = 'ccr-fixture-provider';
 const imageModel = 'gpt-image-fixture';
 const alternateModel = 'gpt-image-other-fixture';
@@ -24,7 +25,7 @@ function mockUpstream() {
   const openai = mock.get('https://api.openai.com');
 
   function intercept(origin, path, verify) {
-    origin.intercept({ path, method: 'POST' }).reply((request) => {
+    return origin.intercept({ path, method: 'POST' }).reply((request) => {
       try {
         const headers = new Headers(request.headers);
         assert.equal(headers.get('authorization'), `Bearer ${providerKey}`);
@@ -39,7 +40,7 @@ function mockUpstream() {
   intercept(codex, '/backend-api/codex/images/edits', (body, headers) => {
     assert.equal(headers.get('content-type'), 'application/json');
     assert.deepEqual(JSON.parse(body), { model: imageModel, prompt, images: [firstReference] });
-  });
+  }).times(2);
   intercept(codex, '/backend-api/codex/images/edits', (body, headers) => {
     assert.equal(headers.get('content-type'), 'application/json');
     assert.deepEqual(JSON.parse(body), {
@@ -87,6 +88,7 @@ async function testContainer() {
     APIKEYS: [
       { id: 'test-client', key: clientKey, limits: { tpd: 100000 } },
       { id: 'test-image-limit', key: limitedKey, limits: { ipd: 1 } },
+      { id: 'test-without-limit', key: unlimitedKey },
     ],
     Providers: [
       { name: 'Codex Images', api_base_url: 'https://chatgpt.com/backend-api/codex', api_key: providerKey,
@@ -124,6 +126,7 @@ async function testContainer() {
     const blocked = await post('edits', single, 429, limitedKey);
     assert.equal(blocked.error.details.metric, 'images');
     assert.equal(blocked.error.details.used, 1);
+    assert.deepEqual(await post('edits', single, 200, unlimitedKey), fixtureOutput);
 
     const multiple = editForm();
     multiple.append('image[]', png, 'first.png');
@@ -140,7 +143,7 @@ async function testContainer() {
     const other = editForm(alternateModel);
     other.append('image[]', png, 'first.png');
     assert.deepEqual(await post('edits', other), fixtureOutput);
-    console.log('CCR image transport passed for single and multiple uploads, invalid input, JSON edits, generation, and other providers.');
+    console.log('CCR image transport passed for limited and unlimited keys, multiple uploads, invalid input, JSON edits, generation, and other providers.');
   } catch (error) {
     console.error(logs);
     throw error;

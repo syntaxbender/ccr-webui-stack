@@ -61,6 +61,10 @@ jobs:
             pull=(--pull=always)
           fi
           for service in $SERVICES; do
+            if [[ "$service" == ccr ]]; then
+              bash docker/build-ccr.sh ccr-build-ccr
+              continue
+            fi
             build_args=()
             if [[ "$service" == terminal ]]; then
               if [[ -n "$OPEN_TERMINAL_BASE_IMAGE" ]]; then

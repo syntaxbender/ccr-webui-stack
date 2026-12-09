@@ -21,6 +21,14 @@ Speaches CPU imajı, Piper modellerini ilk çalıştırmada indirir ve konuşma 
 
 [GitHub Actions workflow’u](.github/workflows/publish.yml), public repo için standart GitHub-hosted runner’larda CCR, WebUI, Speaches, Open Terminal ve Podman API aracısını build eder. Terminal yaşam döngüsü testi `ubuntu-24.04` üzerinde rootless Podman ve systemd kullanıcı soketiyle çalışır. `main` üzerindeki beş imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra `latest` etiketleri ilerletilir. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
 
+CCR imajı, [build betiğinde](docker/build-ccr.sh) sabitlenen [CCR fork’u](https://github.com/syntaxbender/claude-code-router) commit’inden, fork’un kendi Dockerfile’ı ile derlenir. CCR’nin sürüm hazırlığında kullandığı iki [ai-gateway kaynak yaması](https://github.com/syntaxbender/claude-code-router/blob/6efb2304110943782ddd501ba985c2b2f29efb9a/build/patches/README.md) aynı sırayla uygulanır. Yerelde aynı imajı derleyip görsel düzenleme testini çalıştırabilirsin.
+
+```sh
+bash docker/build-ccr.sh local/ccr-router:fork
+docker run --rm --network none --entrypoint node \
+  -v "$PWD/tests:/tests:ro" local/ccr-router:fork /tests/ccr_image_edits.cjs
+```
+
 Yeni GHCR paketleri ilk yayında private açılır. **`ccr-webui-stack-terminal`** ve **`ccr-webui-stack-machines-api`** için **Package settings → Change visibility → Public** ayarını yap. Public olduktan sonra sunucu anonim çekebilir. Terminals yöneticisi upstream GHCR imajından gelir ve kendi lisansına tabidir. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/v0.5.2/LICENSE)
 
 Terminal araçlarını değiştirmek için `Dockerfile.terminal` dosyasını düzenle. `OPEN_TERMINAL_BASE_IMAGE` ve `DOTNET_SDK_PACKAGE` build argümanları, aynı isimli GitHub Actions repository variables ile de ayarlanabilir. Quadlet imaj referanslarında yayın etiketi kullanılır ve digest değiştiğinde Podman yeni imajı çeker. `sha-…` etiketi belirli bir yayına dönmek için kullanılabilir.
