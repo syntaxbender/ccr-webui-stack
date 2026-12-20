@@ -1,4 +1,9 @@
 services:
+  webui:
+    networks:
+      - ccr-chat
+      - terminal
+
   machines:
     image: ghcr.io/open-webui/terminals:0.5.2
     restart: unless-stopped
@@ -63,5 +68,7 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777
 
 networks:
+  terminal: {}
   machine-workspaces:
     name: ccr-machines-workspaces
+    internal: ${OPEN_TERMINAL_OFFLINE:-false}
