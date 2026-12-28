@@ -7,11 +7,11 @@ ConditionPathExists=%h/.config/containers/systemd/ccr-machines.env
 
 [Container]
 ContainerName=ccr-machines
-Image=ghcr.io/open-webui/terminals:0.5.2
-AutoUpdate=registry
+Image=localhost/ccr-machines:9708c31
+Pull=never
+Label=ccr-chat.open-terminal.manager=true
 Network=ccr-stack.network
 NetworkAlias=ccr-machines
-Network=ccr-machines-workspaces
 UserNS=keep-id:uid=1000,gid=1000
 User=1000:1000
 ReadOnly=true
@@ -25,7 +25,7 @@ Environment=MACHINES_IMAGE=ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest
 Environment=MACHINES_ALLOWED_IMAGES=ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest
 Environment=MACHINES_IMAGE_PULL_POLICY=Always
 Environment=MACHINES_IMAGE_PULL_INTERVAL_SECONDS=300
-Environment=MACHINES_DOCKER_NETWORK=ccr-machines-workspaces
+Environment=MACHINES_DOCKER_NETWORK=net-{workload}
 Environment=MACHINES_DOCKER_CONTAINER_NAME_PREFIX=ccr-machine
 Environment=MACHINES_DOCKER_DATA_DIR=/app/data/terminals
 Environment=MACHINES_DOCKER_HOST_DATA_DIR=%h/containers/ccrstack/machines/terminals
@@ -34,7 +34,7 @@ Environment=MACHINES_RETENTION_PERIOD_MINUTES=43200
 Environment=MACHINES_MAX_CPU=2
 Environment=MACHINES_MAX_MEMORY=2560Mi
 Volume=%h/containers/ccrstack/machines:/app/data:z
-Volume=%t/ccr-machines:/proxy:z
+Volume=%t/ccr-machines:/proxy:ro,z
 Tmpfs=/tmp:rw,nosuid,nodev,noexec
 HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=2)"
 HealthInterval=5s
@@ -44,6 +44,9 @@ LogDriver=journald
 Notify=healthy
 
 [Service]
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=128
 Restart=always
 RestartSec=5
 TimeoutStartSec=300

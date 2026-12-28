@@ -1,5 +1,6 @@
 """Expose the Docker operations needed by the local Open Terminal orchestrator."""
 
+import asyncio
 import json
 import logging
 import os
@@ -16,7 +17,9 @@ IMAGE = os.environ.get("MACHINES_WORKER_IMAGE", "local/ccr-open-terminal:dev")
 IMAGE_REPOSITORY, _, IMAGE_TAG = IMAGE.rpartition(":")
 ENGINE_SOCKET = os.environ.get("MACHINES_ENGINE_SOCKET", "/var/run/docker.sock")
 ROOTLESS_PODMAN = os.environ.get("MACHINES_ENGINE") == "podman"
-NETWORK = "ccr-machines-workspaces"
+MANAGER = os.environ.get("MACHINES_MANAGER_NAME", "ccr-machines")
+OFFLINE = os.environ.get("OPEN_TERMINAL_OFFLINE", "true").lower() != "false"
+NETWORK_LOCK = asyncio.Lock()
 PREFIX = "ccr-machine-"
 LABEL = "ccr-chat.open-terminal.managed"
 NAME = re.compile(r"ccr-machine-[a-f0-9]{32}")
@@ -49,16 +52,67 @@ def limited(value, maximum):
     return min(value, maximum) if type(value) is int and value > 0 else maximum
 
 
+async def ensure_network(docker, name, *, create=False):
+    """Only the manager and one worker may share this stack-owned bridge."""
+    network = "net-" + name
+    async with NETWORK_LOCK:
+        manager = await docker.get(f"/containers/{MANAGER}/json")
+        if manager.status_code != 200:
+            return False
+        info = manager.json()
+        if info["Config"].get("Labels", {}).get("ccr-chat.open-terminal.manager") != "true":
+            return False
+        result = await docker.get(f"/networks/{network}")
+        if result.status_code == 404 and create:
+            result = await docker.post("/networks/create", json={
+                "Name": network, "Driver": "bridge", "Internal": OFFLINE,
+                "Labels": {LABEL: MANAGER},
+            })
+            if not result.is_success:
+                return False
+            result = await docker.get(f"/networks/{network}")
+        if not result.is_success:
+            return False
+        bridge = result.json()
+        if (bridge.get("Name") != network or (bridge.get("Labels") or {}).get(LABEL) != MANAGER
+                or bridge.get("Internal") != OFFLINE):
+            return False
+        if network in (info.get("NetworkSettings", {}).get("Networks") or {}):
+            return True
+        attached = await docker.post(f"/networks/{network}/connect", json={"Container": info["Id"]})
+        return attached.is_success
+
+
+async def release_network(docker, name):
+    network = "net-" + name
+    async with NETWORK_LOCK:
+        result = await docker.get(f"/networks/{network}")
+        if not result.is_success:
+            return
+        bridge = result.json()
+        if bridge.get("Name") != network or (bridge.get("Labels") or {}).get(LABEL) != MANAGER:
+            return
+        manager = await docker.get(f"/containers/{MANAGER}/json")
+        if manager.is_success and manager.json()["Config"].get("Labels", {}).get("ccr-chat.open-terminal.manager") == "true":
+            await docker.post(f"/networks/{network}/disconnect", json={"Container": manager.json()["Id"]})
+        deleted = await docker.delete(f"/networks/{network}")
+        if deleted.status_code not in (200, 204, 404):
+            log.warning("Could not release workspace bridge %s (%d)", network, deleted.status_code)
+
+
 async def create_workspace(docker, request, path):
     name = request.query_params.get("name", "")
-    if not NAME.fullmatch(name):
+    if not NAME.fullmatch(name) or request.query_params.getlist("name") != [name]:
         return deny()
     body = await request.json()
     if not isinstance(body, dict) or body.get("Image") != IMAGE:
         return deny()
     original_host = body.get("HostConfig", {})
     upstream_labels = body.get("Labels", {})
-    if upstream_labels.get("app.kubernetes.io/managed-by") != "terminals":
+    if (not isinstance(original_host, dict) or not isinstance(upstream_labels, dict)
+            or upstream_labels.get("app.kubernetes.io/managed-by") != "terminals"
+            or upstream_labels.get("openwebui.com/instance") != name.removeprefix(PREFIX)
+            or original_host.get("NetworkMode") != "net-" + name):
         return deny()
     api_key = next(
         (value for value in body.get("Env", []) if re.fullmatch(r"OPEN_TERMINAL_API_KEY=[A-Za-z0-9_-]{32}", value)),
@@ -73,7 +127,7 @@ async def create_workspace(docker, request, path):
         return deny()
     workspace.mkdir(mode=0o700, exist_ok=True)
     labels = {key: value for key, value in upstream_labels.items() if key.startswith("openwebui.com/")}
-    labels.update({"app.kubernetes.io/managed-by": "terminals", LABEL: "true"})
+    labels.update({"app.kubernetes.io/managed-by": "terminals", LABEL: MANAGER})
     config = {
         "Image": IMAGE,
         "User": "1000:1000",
@@ -87,7 +141,7 @@ async def create_workspace(docker, request, path):
         "Labels": labels,
         "HostConfig": {
             "Binds": [f"{HOST_DATA / instance_id}:/home/user"],
-            "NetworkMode": NETWORK,
+            "NetworkMode": "net-" + name,
             "ReadonlyRootfs": True,
             "CapDrop": ["ALL"],
             "SecurityOpt": ["no-new-privileges:true"],
@@ -105,7 +159,12 @@ async def create_workspace(docker, request, path):
         host_config["UsernsMode"] = "keep-id:uid=1000,gid=1000"
         host_config["Binds"] = [f"{HOST_DATA / instance_id}:/home/user:z"]
         host_config["LogConfig"] = {"Type": "journald"}
-    return await docker.post(path, params={"name": name}, json=config)
+    if not await ensure_network(docker, name, create=True):
+        return JSONResponse({"message": "Workspace network unavailable"}, status_code=503)
+    response = await docker.post(path, params={"name": name}, json=config)
+    if not response.is_success and response.status_code != 409:
+        await release_network(docker, name)
+    return response
 
 
 async def pull_workspace_image(docker, request, path):
@@ -132,21 +191,24 @@ async def container_operation(docker, version, method, identifier, suffix):
         return inspected
     info = inspected.json()
     if not NAME.fullmatch(info.get("Name", "").removeprefix("/")) or (
-        info.get("Config", {}).get("Labels", {}).get(LABEL) != "true"
+        info.get("Config", {}).get("Labels", {}).get(LABEL) != MANAGER
     ):
         return deny()
+    name = info["Name"].removeprefix("/")
     if method == "GET" and suffix == "/json":
-        # Podman can report "bridge" for a named network. Terminals uses
-        # Docker's network name here to route directly to the worker.
-        if ROOTLESS_PODMAN and NETWORK in info.get("NetworkSettings", {}).get("Networks", {}):
-            info["HostConfig"]["NetworkMode"] = NETWORK
-            return JSONResponse(info)
+        if info.get("State", {}).get("Running") and not await ensure_network(docker, name):
+            return JSONResponse({"message": "Worker network unavailable"}, status_code=503)
         return inspected
     container_id = info["Id"]
     if method == "POST" and suffix == "/start":
+        if not await ensure_network(docker, name):
+            return deny()
         return await docker.post(f"{version}/containers/{container_id}/start")
     if method == "DELETE" and suffix is None:
-        return await docker.delete(f"{version}/containers/{container_id}", params={"force": "true"})
+        result = await docker.delete(f"{version}/containers/{container_id}", params={"force": "true"})
+        if result.is_success:
+            await release_network(docker, name)
+        return result
     return deny()
 
 
@@ -161,7 +223,7 @@ async def docker_api(request: Request, api_path: str):
         if method in ("GET", "HEAD") and endpoint in ("/_ping", "/version", f"/images/{IMAGE}/json"):
             result = await docker.request(method, path)
         elif method == "GET" and endpoint == "/containers/json":
-            filters = json.dumps({"label": [f"{LABEL}=true"], "status": ["running"]})
+            filters = json.dumps({"label": [f"{LABEL}={MANAGER}"], "status": ["running"]})
             result = await docker.get(path, params={"filters": filters})
         elif method == "POST" and endpoint == "/containers/create":
             result = await create_workspace(docker, request, path)

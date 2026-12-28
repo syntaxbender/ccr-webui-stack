@@ -15,6 +15,7 @@ ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all
 SecurityLabelDisable=true
+Environment=OPEN_TERMINAL_OFFLINE=true
 Environment=MACHINES_ENGINE=podman
 Environment=MACHINES_ENGINE_SOCKET=/run/engine/podman.sock
 Environment=MACHINES_WORKER_IMAGE=ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest
@@ -27,6 +28,9 @@ LogDriver=journald
 Notify=healthy
 
 [Service]
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=64
 Restart=always
 RestartSec=5
 TimeoutStartSec=300

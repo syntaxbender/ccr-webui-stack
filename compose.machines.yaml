@@ -5,7 +5,14 @@ services:
       - terminal
 
   machines:
-    image: ghcr.io/open-webui/terminals:0.5.2
+    image: localhost/ccr-machines:9708c31
+    pull_policy: never
+    container_name: ccr-machines
+    labels:
+      ccr-chat.open-terminal.manager: "true"
+    mem_limit: ${MACHINES_MEMORY:-512m}
+    cpus: ${MACHINES_CPUS:-1}
+    pids_limit: 128
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -20,7 +27,7 @@ services:
       MACHINES_IMAGE: local/ccr-open-terminal:dev
       MACHINES_IMAGE_PULL_POLICY: Never
       MACHINES_ALLOWED_IMAGES: local/ccr-open-terminal:dev
-      MACHINES_DOCKER_NETWORK: ccr-machines-workspaces
+      MACHINES_DOCKER_NETWORK: "net-{workload}"
       MACHINES_DOCKER_CONTAINER_NAME_PREFIX: ccr-machine
       MACHINES_DOCKER_DATA_DIR: /app/data/terminals
       MACHINES_DOCKER_HOST_DATA_DIR: ${PWD}/secrets/machines/data/terminals
@@ -30,12 +37,11 @@ services:
       MACHINES_MAX_MEMORY: 2560Mi
     volumes:
       - ./secrets/machines/data:/app/data
-      - ./secrets/machines/socket:/proxy
+      - ./secrets/machines/socket:/proxy:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777
     networks:
       - terminal
-      - machine-workspaces
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health',timeout=2)"]
       interval: 5s
@@ -54,14 +60,18 @@ services:
     user: "1000:1000"
     group_add:
       - "${MACHINES_DOCKER_GID:-999}"
+    mem_limit: ${MACHINES_API_MEMORY:-256m}
+    cpus: ${MACHINES_API_CPUS:-0.5}
+    pids_limit: 64
     network_mode: none
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      OPEN_TERMINAL_OFFLINE: "${OPEN_TERMINAL_OFFLINE:-true}"
       MACHINES_HOST_DATA_DIR: ${PWD}/secrets/machines/data/terminals
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./secrets/machines/socket:/proxy
       - ./secrets/machines/data/terminals:/workspace-data
     tmpfs:
@@ -69,6 +79,3 @@ services:
 
 networks:
   terminal: {}
-  machine-workspaces:
-    name: ccr-machines-workspaces
-    internal: ${OPEN_TERMINAL_OFFLINE:-false}
