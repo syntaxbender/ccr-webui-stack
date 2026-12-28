@@ -4,6 +4,68 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, patch
 
 import configure_webui as webui
+from open_webui.models.models import ModelModel
+from pydantic import ValidationError
+
+
+class CatalogSync(unittest.IsolatedAsyncioTestCase):
+    def test_invalid_ids_are_rejected_before_sync(self):
+        with self.assertRaisesRegex(SystemExit, "Rename the CCR provider"):
+            webui.parse_catalog([{"id": "Codex API/gpt-6.2-sol"}])
+        with self.assertRaisesRegex(SystemExit, "whitespace"):
+            webui.parse_catalog([{"id": webui.BASE_MODEL}, {"id": "Other Provider/model"}])
+
+    async def test_invalid_id_cannot_be_saved(self):
+        with patch.object(webui.Models, "insert_new_model", AsyncMock()) as insert:
+            with self.assertRaises(ValidationError):
+                await webui.save_model(
+                    {"id": "Codex API/gpt-test", "name": "Friendly name", "meta": {}, "params": {}},
+                    None, "admin", "test",
+                )
+            insert.assert_not_awaited()
+
+    async def test_rename_preserves_aliases_grants_and_custom_settings(self):
+        old = "Codex API/gpt-6.2-sol"
+        new = "CodexAPI/gpt-6.2-sol"
+        rows = {}
+        def model(**kwargs):
+            return ModelModel(user_id="admin", created_at=0, updated_at=0, is_active=True,
+                              meta={}, params={"system": "Keep this"}, access_grants=[], **kwargs)
+        rows[old] = model(id=old, name="GPT-6.2 Sol")
+        for alias in (webui.MODEL_ID, *webui.PRESETS):
+            rows[alias] = model(id=alias, name="My preset", base_model_id=old)
+        catalog = webui.parse_catalog([{"id": new}, {"id": "CodexAPI/gpt-6-luna"}])
+        async def lookup(model_id):
+            return rows.get(model_id)
+        with (
+            patch.object(webui, "read_catalog", AsyncMock(return_value=catalog)),
+            patch.object(webui.Config, "get", AsyncMock(side_effect=[[], old])),
+            patch.object(webui.Config, "upsert", AsyncMock()) as upsert,
+            patch.object(webui.Models, "get_model_by_id", lookup),
+            patch.object(webui.Models, "insert_new_model", AsyncMock()) as insert,
+            patch.object(webui.Models, "update_model_by_id", AsyncMock()) as update,
+        ):
+            await webui.configure_catalog("fixture", "admin")
+        created = {call.args[0].id: call.args[0] for call in insert.await_args_list}
+        changed = {call.args[0]: call.args[1] for call in update.await_args_list}
+        self.assertEqual(created[new].access_grants, [])
+        self.assertTrue(created[new].meta.hidden)
+        self.assertEqual(created["ccr-gpt-6-luna"].name, "GPT-6 Luna")
+        self.assertEqual(set(changed), {webui.MODEL_ID, *webui.PRESETS})
+        for form in changed.values():
+            self.assertEqual(form.base_model_id, new)
+            self.assertEqual(form.name, "My preset")
+            self.assertTrue(form.params.system.startswith("Keep this"))
+            self.assertEqual(form.access_grants, [])
+        upsert.assert_awaited_once_with({"ui.default_models": "ccr-gpt-6.2-sol"})
+
+    def test_unrelated_provider_cannot_be_rebound(self):
+        with self.assertRaisesRegex(SystemExit, "another provider"):
+            webui.existing_preset(
+                ModelModel(id=webui.MODEL_ID, name="Another", base_model_id="Other/gpt-6.2-sol",
+                           user_id="admin", created_at=0, updated_at=0, is_active=True, meta={}, params={}),
+                webui.BASE_MODEL,
+            )
 
 
 class RuntimeKeySync(unittest.IsolatedAsyncioTestCase):

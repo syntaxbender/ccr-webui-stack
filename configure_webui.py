@@ -31,7 +31,9 @@ from open_webui.utils.videos.connections import (
 
 
 MODEL_ID = "ccr-gpt-6.2-sol"
-BASE_MODEL = "Codex API/gpt-6.2-sol"
+CODEX_PREFIX = "CodexAPI/"
+LEGACY_CODEX_PREFIX = "Codex API/"
+BASE_MODEL = CODEX_PREFIX + "gpt-6.2-sol"
 DEFAULT_FEATURES = ["web_search", "image_generation", "video_generation", "code_interpreter"]
 PYODIDE_IMAGE_OUTPUT = (
     "Browser Python image output: display_file accepts uploaded file IDs and terminal paths. Files under "
@@ -81,19 +83,13 @@ PRESETS = {
 async def save_model(model, existing, admin_id, message):
     if existing and model == existing.model_dump():
         return
-    model_id = model["id"]
-    # Catalog IDs are opaque and can contain spaces, unlike editable workspace aliases.
-    if model.get("base_model_id") is None and any(char.isspace() for char in model_id):
-        form = ModelForm(**{**model, "id": "provider-catalog-model"}, commit_message=message)
-        form = form.model_copy(update={"id": model_id})
-    else:
-        form = ModelForm(**model, commit_message=message)
+    form = ModelForm(**model, commit_message=message)
     if existing:
         saved = await Models.update_model_by_id(form.id, form, user_id=admin_id)
     else:
         saved = await Models.insert_new_model(form, admin_id)
     if not saved:
-        raise RuntimeError(f"Could not save model {model_id!r}.")
+        raise RuntimeError(f"Could not save model {form.id!r}.")
 
 
 async def read_catalog(key):
@@ -103,20 +99,29 @@ async def read_catalog(key):
         with urlopen(request, timeout=10) as response:
             return json.load(response)["data"]
 
-    catalog = await asyncio.to_thread(read_catalog)
+    return parse_catalog(await asyncio.to_thread(read_catalog))
+
+
+def parse_catalog(catalog):
     models = {
         item["id"]: item for item in catalog
         if isinstance(item, dict) and isinstance(item.get("id"), str)
         and 0 < len(item["id"]) <= 200 and item["id"].isprintable()
     }
+    # Reject invalid upstream identifiers before making any workspace changes.
+    if any(model_id.startswith(LEGACY_CODEX_PREFIX) for model_id in models):
+        raise SystemExit("Rename the CCR provider 'Codex API' to 'CodexAPI' before syncing the catalog.")
+    for model_id in models:
+        if re.search(r"\s", model_id):
+            raise SystemExit(f"CCR returned a model ID with whitespace: {model_id!r}. Rename it in CCR.")
     if BASE_MODEL not in models:
-        raise SystemExit("The CCR catalog does not include the configured Sol model.")
+        raise SystemExit(f"The CCR catalog does not include {BASE_MODEL!r}.")
     return models
 
 
 def catalog_preset_id(base_id):
     slug = base_id.rsplit("/", 1)[-1]
-    if base_id.startswith("Codex API/") and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", slug):
+    if base_id.startswith(CODEX_PREFIX) and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", slug):
         return f"ccr-{slug}"
     return f"ccr-provider-{sha256(base_id.encode()).hexdigest()[:20]}"
 
@@ -124,13 +129,28 @@ def catalog_preset_id(base_id):
 def catalog_model_name(item):
     display_name = item.get("display_name")
     if isinstance(display_name, str) and display_name.strip():
-        return display_name.strip().removesuffix(" (CCR)")
+        return display_name.strip().removeprefix(CODEX_PREFIX).removesuffix(" (CCR)")
     slug = item["id"].rsplit("/", 1)[-1]
     match = re.fullmatch(r"gpt-([0-9]+(?:\.[0-9]+)*)(?:-([a-z][a-z0-9-]*))?", slug)
     if match:
         version, family = match.groups()
         return f"GPT-{version} {family.replace('-', ' ').title()}".strip() if family else f"GPT-{version}"
     return slug
+
+
+def legacy_base_id(base_id):
+    if base_id.startswith(CODEX_PREFIX):
+        return LEGACY_CODEX_PREFIX + base_id.removeprefix(CODEX_PREFIX)
+    return base_id
+
+
+def existing_preset(previous, base_id):
+    if previous.base_model_id not in (base_id, legacy_base_id(base_id)):
+        raise SystemExit(f"The preset {previous.id!r} already points to another provider model.")
+    preset = previous.model_dump()
+    preset["base_model_id"] = base_id
+    preset["name"] = preset["name"].removesuffix(" (CCR)")
+    return preset
 
 
 def add_effort_control(model, efforts):
@@ -219,12 +239,17 @@ async def configure_catalog(key, admin_id):
     default_preset = None
     for base_id, item in catalog.items():
         existing = await Models.get_model_by_id(base_id)
-        if existing and existing.base_model_id is not None:
+        # Keep the original row for history. Copy its grants and settings only on first import.
+        source = existing
+        if not source and base_id.startswith(CODEX_PREFIX):
+            source = await Models.get_model_by_id(legacy_base_id(base_id))
+        if source and source.base_model_id is not None:
             raise SystemExit(f"The catalog entry {base_id!r} conflicts with a workspace alias.")
-        base = existing.model_dump() if existing else {
+        base = source.model_dump() if source else {
             "id": base_id, "name": base_id, "meta": {}, "params": {}, "access_grants": PUBLIC_ACCESS_GRANTS,
         }
-        if base["name"] == base_id:
+        base["id"] = base_id
+        if base["name"] in (base_id, legacy_base_id(base_id)):
             base["name"] = catalog_model_name(item)
         if base_id.rsplit("/", 1)[-1] in image_model_names:
             base["meta"]["hidden"] = True
@@ -234,10 +259,7 @@ async def configure_catalog(key, admin_id):
         preset_id = catalog_preset_id(base_id)
         previous = await Models.get_model_by_id(preset_id)
         if previous:
-            if previous.base_model_id != base_id:
-                raise SystemExit(f"The preset {preset_id!r} already points to another provider model.")
-            preset = previous.model_dump()
-            preset["name"] = preset["name"].removesuffix(" (CCR)")
+            preset = existing_preset(previous, base_id)
             if preset_id == MODEL_ID and "defaultFeatureIds" not in preset["meta"] and not preset["access_grants"]:
                 # The original shared Sol preset predated explicit access grants.
                 preset["access_grants"] = base["access_grants"]
@@ -255,10 +277,7 @@ async def configure_catalog(key, admin_id):
     for model_id, (name, system) in PRESETS.items():
         existing = await Models.get_model_by_id(model_id)
         if existing:
-            if existing.base_model_id != BASE_MODEL:
-                raise SystemExit(f"The preset {model_id!r} already points to another provider model.")
-            preset = existing.model_dump()
-            preset["name"] = preset["name"].removesuffix(" (CCR)")
+            preset = existing_preset(existing, BASE_MODEL)
         else:
             preset = deepcopy({field: default_preset[field] for field in ("meta", "params", "base_model_id", "access_grants")})
             preset.update(id=model_id, name=name)
@@ -267,16 +286,16 @@ async def configure_catalog(key, admin_id):
         setup_browser_model(preset, catalog[BASE_MODEL])
         preset_updates.append((preset, existing))
 
-    updates = preset_updates + base_updates
+    updates = base_updates + preset_updates
     await migrate_effort_choices([model["id"] for model, _ in updates if remove_unsupported_ultra(model)])
     for model, existing in updates:
         await save_model(model, existing, admin_id, "Configure CCR catalog and browser tools")
     selected = await Config.get("ui.default_models") or ""
     aliases = {preset["base_model_id"]: preset["id"] for preset, _ in preset_updates if preset["id"] not in PRESETS}
-    aliases.update({
-        base_id.removeprefix("Codex API/"): preset_id
-        for base_id, preset_id in aliases.copy().items() if base_id.startswith("Codex API/")
-    })
+    for base_id, preset_id in aliases.copy().items():
+        if base_id.startswith(CODEX_PREFIX):
+            aliases[base_id.removeprefix(CODEX_PREFIX)] = preset_id
+            aliases[legacy_base_id(base_id)] = preset_id
     model_ids = [model_id.strip() for model_id in selected.split(",") if model_id.strip()]
     selected_presets = ",".join(dict.fromkeys(aliases.get(model_id, model_id) for model_id in model_ids)) or MODEL_ID
     if selected_presets != selected:
@@ -389,7 +408,7 @@ async def sync_runtime_key():
                 base_id = model.get("base_model_id")
                 if (
                     model["id"] in PRESETS
-                    or model["id"].startswith("Codex API/")
+                    or model["id"].startswith(CODEX_PREFIX)
                     or (base_id and model["id"] == catalog_preset_id(base_id))
                 ):
                     remove_legacy_model_settings(model)
@@ -419,9 +438,7 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
         await configure_catalog(key, admin.id)
     else:
         existing = await Models.get_model_by_id(MODEL_ID)
-        if existing and existing.base_model_id != BASE_MODEL:
-            raise SystemExit("The requested model preset already points to another provider.")
-        model = existing.model_dump() if existing else {
+        model = existing_preset(existing, BASE_MODEL) if existing else {
             "id": MODEL_ID, "base_model_id": BASE_MODEL, "name": "GPT-6.2 Sol", "params": {}, "meta": {},
             "access_grants": PUBLIC_ACCESS_GRANTS,
         }

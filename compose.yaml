@@ -19,7 +19,7 @@ services:
       ENABLE_OLLAMA_API: "false"
       OPENAI_API_BASE_URLS: http://ccr-gateway:8080/v1
       OPENAI_API_CONFIGS: '{"0":{"enable":true,"api_type":"responses"}}'
-      DEFAULT_MODELS: Codex API/gpt-6.2-sol
+      DEFAULT_MODELS: ccr-gpt-6.2-sol
       BYPASS_MODEL_ACCESS_CONTROL: "false"
       RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
       CCR_IMAGE_MODEL: ${CCR_IMAGE_MODEL:-gpt-image-2}

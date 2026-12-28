@@ -29,10 +29,11 @@ Open WebUI v0.13.5 yerel olarak [127.0.0.1:3090](http://127.0.0.1:3090/) adresin
 
 - **Model controls → Reasoning effort** altında sekiz model ve iki çalışma modu için **Low, Medium, High, Extra High, Max** seçenekleri bulunur. **Default** model ayarını izler. Bu seçenekler Responses `reasoning.effort` alanına yazılır. Kullanıcı tercihi model başına saklanır. Eski Ultra tercihi Max’e taşınır. Araştırma ve çalışma talimatları **Workspace → Models → Edit** içinden değiştirilebilir. [OpenAI reasoning seçenekleri](https://developers.openai.com/api/docs/guides/deployment-checklist)
 - **Features** bir modelin hangi araçlara erişebildiğini, **Default Features** yeni sohbetlerdeki başlangıç durumunu, **Builtin Tools** hangi araç kategorilerinin modele sunulduğunu belirler. Tüm önayarlarda Web Search, Image, Video ve Code Interpreter sohbetin **+** menüsünde ayrı ayrı açılıp kapanır. Her önayarı yönetici panelinde ayrı ayrı düzenleyebilirsin.
-- CCR temel model listesi sağlayıcının `/v1/models` kataloğundan gelir. Her sohbet modelinin seçicide ayrı bir önayarı bulunur. `Codex API/...` kimlikleriyle açılmış eski sohbetler çalışmaya devam eder. Yönetici yeni bir model eklenince aşağıdaki komutla kataloğu eşitleyebilir. Komut eksik önayarları ve araç varsayılanlarını ekler. Varsa özel model ayarlarını ve erişim izinlerini korur.
+- CCR sağlayıcı adını `CodexAPI` olarak kaydet. WebUI, `/v1/models` kataloğundaki `CodexAPI/gpt-6.2-sol` gibi teknik kimlikleri doğrular. Seçicide yalnızca **GPT-6.2 Sol** gibi okunabilir model adları görünür. Her modele ayrı bir önayar atanır. Eski kurulumlar için [sağlayıcı adını değiştirme adımlarını](DEPLOY.md#codexapi) izle.
+- Yönetici yeni bir model eklenince aşağıdaki komutla kataloğu eşitleyebilir. Komut eksik önayarları ve araç varsayılanlarını ekler. Varsa özel model ayarlarını ve erişim izinlerini korur.
 
 ```sh
-docker compose exec -T webui python - --sync-catalog < configure_webui.py
+docker exec ccr-chat-webui-1 sh -ec 'python - --sync-catalog < /opt/ccr-webui/configure_webui.py'
 ```
 
 Başlık, etiket ve takip soruları için **Admin Settings → Tasks** bölümünden ayrı görev modeli ve parametreleri seçilebilir. Model önayarları için **Access** paylaşımı, **System Prompt** davranışı, **Knowledge** kaynakları ve **Advanced Params** sağlayıcı parametrelerini yönetir. [Model ve kontrol ayarları](https://docs.openwebui.com/features/workspace/models/)
@@ -43,7 +44,7 @@ Başlık, etiket ve takip soruları için **Admin Settings → Tasks** bölümü
 
 ## Görsel üretimi ve düzenleme
 
-Open WebUI’nin **CCR / Codex Images** bağlantısı, görsel üretimi ve düzenleme için CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **Codex API** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+Open WebUI’nin **CCR / Codex Images** bağlantısı, görsel üretimi ve düzenleme için CCR’nin OpenAI uyumlu Images API’sine gider. Varsayılan model `gpt-image-2`. CCR’de mevcut **CodexAPI** sağlayıcısının Images API yeteneğini ve modelini önce [etkinleştir](DEPLOY.md#ccr-gorsel-apisini-bagla). Sohbet modeli seçiminden bağımsız olarak görsel bağlantısı ve modeli seçilebilir. [Open WebUI görsel bağlantıları](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
 
 | Ayar | Konum ve davranış |
 | --- | --- |

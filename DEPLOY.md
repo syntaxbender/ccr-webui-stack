@@ -103,7 +103,7 @@ systemctl --user daemon-reload
 systemctl --user start ccr-router.service
 ```
 
-CCR arayüzünde bir istemci anahtarı oluştur veya önceki anahtarın değerini kullan. Sunucudaki `~/.config/ccr-webui-stack/ccr-client.env` dosyasına aşağıdaki biçimde tek satır ekle.
+CCR arayüzünde sağlayıcıyı `CodexAPI` adıyla kaydet. Bir istemci anahtarı oluştur veya önceki anahtarın değerini kullan. Sunucudaki `~/.config/ccr-webui-stack/ccr-client.env` dosyasına aşağıdaki biçimde tek satır ekle.
 
 ```dotenv
 CCR_CLIENT_KEY=CCR_ARAYUZUNDEN_KOPYALANAN_ANAHTAR
@@ -148,11 +148,29 @@ Podman soketi yalnızca ağsız `ccr-machines-api` birimine bağlanır. WebUI, C
 
 `ccr-machines.env`, CCR istemci anahtarı, uygulama `.env` dosyaları, Codex oturumu ve veri yedekleri sunucuda kalır. Bunları Quadlet reposuna, container build bağlamına veya GHCR’ye koyma.
 
+<a id="codexapi"></a>
+
+## Mevcut Codex sağlayıcısının adını değiştirme
+
+1. WebUI veritabanının ve CCR ayarlarının yedeğini al. Yeni WebUI imajını kur.
+2. CCR'de **Providers → Codex API → Edit** ekranında mevcut sağlayıcının adını `CodexAPI` yap ve kaydet. Sağlayıcıyı silme. Model kimliklerinde boşluk varsa katalog eşitlemesi hiçbir model yazmadan durur.
+3. Aşağıdaki komutlardan kendi kurulumuna uygun olanı çalıştır. Eşitleme, `ccr-gpt-6.2-sol` gibi mevcut önayarların kimliklerini, özel ayarlarını ve izinlerini koruyarak yeni sağlayıcıya bağlar. Araştırma ve Çalışma Modu da yeni bağlantıyı kullanır.
+
+```sh
+# Podman
+podman exec ccr-webui sh -ec 'python - --sync-catalog < /opt/ccr-webui/configure_webui.py'
+
+# Docker
+docker exec ccr-chat-webui-1 sh -ec 'python - --sync-catalog < /opt/ccr-webui/configure_webui.py'
+```
+
+4. WebUI'yi yeniden başlat ve model listesini yenile. Doğrudan `Codex API/...` seçilmiş eski bir sohbette gerekirse açılır listeden ilgili önayarı tekrar seç. Eşitleme geçmiş mesajlara dokunmaz.
+
 <a id="ccr-gorsel-apisini-bagla"></a>
 
 ## CCR görsel API'sini bağla
 
-1. CCR’de **Providers → Codex API → Edit → Custom model** yoluyla `gpt-image-2` modelini ekle ve kaydet. Aynı sağlayıcıda mevcut OAuth oturumunu ve sohbet modellerini kullan.
+1. CCR’de **Providers → CodexAPI → Edit → Custom model** yoluyla `gpt-image-2` modelini ekle ve kaydet. Aynı sağlayıcıda mevcut OAuth oturumunu ve sohbet modellerini kullan.
 2. Sağlayıcıda Responses ile birlikte Images yeteneğini kontrol et. Gerekirse **Advanced settings** altında protokol otomatik algılamasını açıp **Check Connection** ile yenile. WebUI için gereken protokol `openai_image_generations`.
 3. WebUI’de **Admin Settings → Images & Videos → CCR / Codex Images** altında OpenAI uyumlu adres `http://ccr-gateway:8080/v1`, model `gpt-image-2` ve **Size** `auto` ile bağlantıyı doğrula. Sohbette bir görsel oluştur. Görsel modelini sohbet seçicisinden gizlemek için katalog eşitlemesini çalıştır.
 
