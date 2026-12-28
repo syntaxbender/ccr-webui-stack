@@ -56,14 +56,24 @@ jobs:
           DOTNET_SDK_PACKAGE: ${{ vars.DOTNET_SDK_PACKAGE }}
         run: |
           set -euo pipefail
+          # Keep the failing build step visible even to readers without log access.
+          report_failure() {
+            reason=$(grep -iE 'error|exception|failed|denied|invalid|not supported' "$1" | tail -n 5 || true)
+            reason=${reason//%/%25}
+            reason=${reason//$'\r'/%0D}
+            reason=${reason//$'\n'/%0A}
+            printf '::error title=%s build::%s\n' "$2" "${reason:-See build log}"
+            exit 1
+          }
+          build_log="$RUNNER_TEMP/build.log"
           pull=(--pull)
           if [[ "$ENGINE" == podman ]]; then
             pull=(--pull=always)
-            bash docker/build-machines.sh podman
+            bash docker/build-machines.sh podman 2>&1 | tee "$build_log" || report_failure "$build_log" Terminals
           fi
           for service in $SERVICES; do
             if [[ "$service" == ccr ]]; then
-              bash docker/build-ccr.sh ccr-build-ccr
+              bash docker/build-ccr.sh ccr-build-ccr 2>&1 | tee "$build_log" || report_failure "$build_log" CCR
               continue
             fi
             build_args=()
@@ -75,7 +85,7 @@ jobs:
                 build_args+=(--build-arg "DOTNET_SDK_PACKAGE=$DOTNET_SDK_PACKAGE")
               fi
             fi
-            "$ENGINE" build "${pull[@]}" --platform linux/amd64 "${build_args[@]}" -f "Dockerfile.$service" -t "ccr-build-$service" .
+            "$ENGINE" build "${pull[@]}" --platform linux/amd64 "${build_args[@]}" -f "Dockerfile.$service" -t "ccr-build-$service" . 2>&1 | tee "$build_log" || report_failure "$build_log" "$service"
           done
       - name: Test CCR image edit transport
         if: matrix.engine == 'docker'

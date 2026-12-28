@@ -74,7 +74,7 @@ test "$(curl --silent --output /dev/null --write-out '%{http_code}' \
   -e MACHINES_DOCKER_CONTAINER_NAME_PREFIX=ccr-machine -e MACHINES_DOCKER_DATA_DIR=/app/data/terminals \
   -e "MACHINES_DOCKER_HOST_DATA_DIR=$test_root/data/terminals" \
   -v "$test_root/data:/app/data:z" -v "$test_root/socket:/proxy:ro,z" \
-  localhost/ccr-machines:9708c31
+  localhost/ccr-machines:9ec1d35
 "$engine" exec -i "$name" python - <<'PY'
 from http.client import HTTPException
 import httpx

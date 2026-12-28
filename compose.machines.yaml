@@ -5,7 +5,7 @@ services:
       - terminal
 
   machines:
-    image: localhost/ccr-machines:9708c31
+    image: localhost/ccr-machines:9ec1d35
     pull_policy: never
     container_name: ccr-machines
     labels:
