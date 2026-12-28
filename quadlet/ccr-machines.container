@@ -7,8 +7,10 @@ ConditionPathExists=%h/.config/containers/systemd/ccr-machines.env
 
 [Container]
 ContainerName=ccr-machines
-Image=localhost/ccr-machines:18fa41b
-Pull=never
+Image=ghcr.io/syntaxbender/ccr-webui-stack-machines:latest
+AutoUpdate=registry
+PodmanArgs=--authfile=%h/.config/containers/ccr-ghcr.json
+Label=io.containers.autoupdate.authfile=%h/.config/containers/ccr-ghcr.json
 Label=ccr-chat.open-terminal.manager=true
 Network=ccr-stack.network
 UserNS=keep-id:uid=1000,gid=1000
