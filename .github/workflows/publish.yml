@@ -50,6 +50,14 @@ jobs:
           sudo systemctl start "user@$(id -u).service"
           runtime_dir="/run/user/$(id -u)"
           printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus\n' "$runtime_dir" "$runtime_dir" >> "$GITHUB_ENV"
+      - name: Check rootless Quadlet compatibility
+        if: matrix.engine == 'podman'
+        run: |
+          set -euo pipefail
+          export QUADLET_UNIT_DIRS="$PWD/quadlet"
+          /usr/libexec/podman/quadlet -user -dryrun > "$RUNNER_TEMP/units.txt"
+          grep -q 'network-alias=ccr-gateway' "$RUNNER_TEMP/units.txt"
+          grep -q 'ccr-chat_webui-data:/app/backend/data:U' "$RUNNER_TEMP/units.txt"
       - name: Build images
         env:
           OPEN_TERMINAL_BASE_IMAGE: ${{ vars.OPEN_TERMINAL_BASE_IMAGE }}
