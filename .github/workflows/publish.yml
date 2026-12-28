@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   images:

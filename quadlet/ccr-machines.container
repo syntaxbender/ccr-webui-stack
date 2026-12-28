@@ -7,7 +7,7 @@ ConditionPathExists=%h/.config/containers/systemd/ccr-machines.env
 
 [Container]
 ContainerName=ccr-machines
-Image=localhost/ccr-machines:9ec1d35
+Image=localhost/ccr-machines:18fa41b
 Pull=never
 Label=ccr-chat.open-terminal.manager=true
 Network=ccr-stack.network
