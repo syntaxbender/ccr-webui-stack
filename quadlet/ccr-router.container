@@ -6,13 +6,12 @@ ContainerName=ccr-router
 Image=ghcr.io/syntaxbender/ccr-webui-stack-ccr:latest
 AutoUpdate=registry
 Network=ccr-stack.network
-NetworkAlias=ccr-gateway
 PublishPort=127.0.0.1:3458:8080
 EnvironmentFile=%h/.config/ccr-webui-stack/ccr.env
 Volume=ccr-data:/data
 LogDriver=journald
 Notify=healthy
-StopTimeout=30
+PodmanArgs=--network-alias=ccr-gateway --stop-timeout=30
 
 [Service]
 MemoryMax=1536M

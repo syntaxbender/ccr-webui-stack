@@ -64,7 +64,7 @@ podman volume create --ignore ccr-speech-data
 
 ## Sunucuyu hazırla
 
-Gereksinimler Linux `amd64`, cgroup v2, Quadlet destekli Podman 5.x ve rootless kullanıcı için subordinate UID/GID aralıklarıdır. Host yöneticisi servis hesabına linger uygular. Aşağıdaki `ccrstack` örnek kullanıcı adıdır.
+Gereksinimler Linux `amd64`, cgroup v2, Netavark ve Aardvark DNS kullanan, Quadlet destekli Podman 4.9.3 veya üzeri ve rootless kullanıcı için subordinate UID/GID aralıklarıdır. Host yöneticisi servis hesabına linger uygular. Aşağıdaki `ccrstack` örnek kullanıcı adıdır.
 
 ```sh
 sudo loginctl enable-linger ccrstack
@@ -90,7 +90,7 @@ touch "$HOME/.config/ccr-webui-stack/ccr.env" \
 chmod 600 "$HOME/.config/ccr-webui-stack/"*.env
 ```
 
-`quadlet-services` ile dağıtım yapıyorsan `quadlet-containers/ccrstack` ağacını mevcut rollout yöntemiyle yükle. Bu ağaç `ccr-router.env`, `ccr-webui.env` ve `ccr-speech.env` dosyalarını `~/.config/containers/systemd` altında bekler. Bu kurulumda `CCR_CLIENT_KEY`, `ccr-webui.env` içine yazılır. Aşağıdaki yükleme komutları bu reponun tek başına kullanıldığı kurulum içindir.
+`quadlet-services` ile dağıtım yapıyorsan `archive/quadlet-containers/ccrstack` ağacını ancak dağıtım zamanı etkin dizine taşı. Arşivdeyken bu servisler başlamaz. Bu ağaç `ccr-router.env`, `ccr-webui.env` ve `ccr-speech.env` dosyalarını `~/.config/containers/systemd` altında bekler. Bu kurulumda `CCR_CLIENT_KEY`, `ccr-webui.env` içine yazılır. Aşağıdaki yükleme komutları bu reponun tek başına kullanıldığı kurulum içindir.
 
 CCR’nin yönetim anahtarını ilk çalıştırmadan önce parola yöneticinde oluştur. En az 32 rastgele bayt kullan. `ccr.env` dosyasına `CCR_WEB_AUTH_TOKEN` adıyla kaydet. Rollout arşivindeki eşdeğer dosya `ccr-router.env`. Yerel Docker’da aynı dosyayı CCR’yi oluştururken `--env-file` ile ver. Anahtar yoksa veya 32 karakterden kısaysa CCR başlamaz. Daha önce loglara çıkmış bir değeri tekrar kullanma. Eski loglar ve dış reverse proxy kayıtları ayrıca korunmalı. Yönetim URL’si tarayıcı geçmişinde kalabilir.
 

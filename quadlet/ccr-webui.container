@@ -20,7 +20,7 @@ LogDriver=journald
 Notify=healthy
 HealthInterval=15s
 HealthStartPeriod=120s
-StopTimeout=30
+PodmanArgs=--stop-timeout=30
 
 [Service]
 MemoryMax=3G
