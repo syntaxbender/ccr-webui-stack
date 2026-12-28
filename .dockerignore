@@ -4,3 +4,5 @@
 !docker/
 !docker/webui-entrypoint.sh
 !docker/machines-docker-api.py
+!docker/ccr-entrypoint.sh
+!docker/ccr-nginx.conf

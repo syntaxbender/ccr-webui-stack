@@ -1,0 +1,5 @@
+ARG CCR_BUILD=ccr-source:6efb2304110943782ddd501ba985c2b2f29efb9a
+FROM ${CCR_BUILD}
+COPY docker/ccr-nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0755 docker/ccr-entrypoint.sh /usr/local/bin/ccr-stack-entrypoint
+ENTRYPOINT ["ccr-stack-entrypoint"]
