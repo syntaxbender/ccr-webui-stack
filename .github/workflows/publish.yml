@@ -2,7 +2,7 @@ name: Build and publish OCI images
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/secure-workspaces']
   pull_request:
   workflow_dispatch:
 
@@ -59,6 +59,7 @@ jobs:
           pull=(--pull)
           if [[ "$ENGINE" == podman ]]; then
             pull=(--pull=always)
+            bash docker/build-machines.sh podman
           fi
           for service in $SERVICES; do
             if [[ "$service" == ccr ]]; then
@@ -79,6 +80,7 @@ jobs:
       - name: Test CCR image edit transport
         if: matrix.engine == 'docker'
         run: |
+          bash tests/ccr_startup.sh ccr-build-ccr
           docker run --rm --network none --entrypoint node \
             -v "$PWD/tests:/tests:ro" ccr-build-ccr /tests/ccr_image_edits.cjs
       - name: Check Speaches CPU runtime
@@ -91,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --network none --entrypoint sh ccr-build-webui -ec \
-            'test -x /opt/ccr-webui/start && python -m py_compile /opt/ccr-webui/configure_webui.py'
+            'test "$(id -u)" = 1000 && test -w /app/backend/data && test -x /opt/ccr-webui/start && PYTHONPYCACHEPREFIX=/tmp/compile python -m py_compile /opt/ccr-webui/configure_webui.py'
           docker run --rm --network none --entrypoint python \
             -e PYTHONPATH=/app/backend:/opt/ccr-webui -v "$PWD/tests:/tests:ro" ccr-build-webui \
             /tests/webui_runtime_key.py
