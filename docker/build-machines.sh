@@ -9,5 +9,4 @@ git init --quiet "$dir"
 git -C "$dir" fetch --quiet --depth=1 https://github.com/syntaxbender/terminals.git "$revision"
 git -C "$dir" checkout --quiet --detach FETCH_HEAD
 "$engine" build --label org.opencontainers.image.revision="$revision" \
-  --label org.opencontainers.image.source=https://github.com/syntaxbender/ccr-webui-stack \
   -f "$dir/Dockerfile.stack" -t localhost/ccr-machines:18fa41b "$dir"

@@ -7,7 +7,7 @@ ConditionPathExists=%h/.config/containers/systemd/ccr-machines.env
 
 [Container]
 ContainerName=ccr-machines
-Image=ghcr.io/syntaxbender/ccr-webui-stack-machines:latest
+Image=ghcr.io/syntaxbender/ccr-webui-stack-orchestrator:latest
 AutoUpdate=registry
 PodmanArgs=--authfile=%h/.config/containers/ccr-ghcr.json
 Label=io.containers.autoupdate.authfile=%h/.config/containers/ccr-ghcr.json

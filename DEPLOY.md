@@ -7,7 +7,7 @@
 | CCR | `ghcr.io/syntaxbender/ccr-webui-stack-ccr:latest` | `ccr-data` → `/data` |
 | Open WebUI | `ghcr.io/syntaxbender/ccr-webui-stack-webui:latest` | `ccr-chat_webui-data` → `/app/backend/data` |
 | Speaches CPU | `ghcr.io/syntaxbender/ccr-webui-stack-speech:latest` | `ccr-speech-data` → `/home/ubuntu/.cache/huggingface/hub` |
-| Terminals yöneticisi (private) | `ghcr.io/syntaxbender/ccr-webui-stack-machines:latest` | `~/containers/ccrstack/machines` → `/app/data` |
+| Terminals yöneticisi (private) | `ghcr.io/syntaxbender/ccr-webui-stack-orchestrator:latest` | `~/containers/ccrstack/machines` → `/app/data` |
 | Podman API aracısı | `ghcr.io/syntaxbender/ccr-webui-stack-machines-api:latest` | Kullanıcı runtime soketi ve çalışma dizinleri |
 | İsteğe bağlı Open Terminal | `ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest` | Kullanıcının ayrı proje dizini → `/home/user` |
 
@@ -19,7 +19,7 @@ Speaches CPU imajı, Piper modellerini ilk çalıştırmada indirir ve konuşma 
 
 ## Build ve GHCR
 
-[GitHub Actions](.github/workflows/publish.yml) altı imajı derler. Terminal yaşam döngüsü testi `ubuntu-24.04` üzerinde rootless Podman ve systemd kullanıcı soketiyle çalışır. Altı imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra iş akışı `main` dalının güncelliğini kontrol eder, `latest` etiketlerini ilerletir ve iki etiketin aynı manifesti gösterdiğini doğrular. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
+[GitHub Actions](.github/workflows/publish.yml) altı imajı derler ve sınar. Herkese açık beş imajı bu repo, kişisel Terminals imajını ayrı bir private repo yayımlar. Terminal yaşam döngüsü testi `ubuntu-24.04` üzerinde rootless Podman ve systemd kullanıcı soketiyle çalışır. Beş public imaj da testleri geçip `sha-<tam-commit>` etiketiyle yayımlandıktan sonra iş akışı `main` dalının güncelliğini kontrol eder, `latest` etiketlerini ilerletir ve iki etiketin aynı manifesti gösterdiğini doğrular. Yayın için GitHub Actions’ın sağladığı `GITHUB_TOKEN` kullanılır.
 
 CCR imajı, [build betiğinde](docker/build-ccr.sh) sabitlenen [CCR fork’u](https://github.com/syntaxbender/claude-code-router) commit’inden, fork’un kendi Dockerfile’ı ile derlenir. CCR’nin sürüm hazırlığında kullandığı iki [ai-gateway kaynak yaması](https://github.com/syntaxbender/claude-code-router/blob/6efb2304110943782ddd501ba985c2b2f29efb9a/build/patches/README.md) aynı sırayla uygulanır. Yerelde aynı imajı derleyip görsel düzenleme testini çalıştırabilirsin.
 
@@ -29,7 +29,7 @@ docker run --rm --network none --entrypoint node \
   -v "$PWD/tests:/tests:ro" local/ccr-router:fork /tests/ccr_image_edits.cjs
 ```
 
-CCR, WebUI, Speaches, Open Terminal ve Podman API aracısı herkese açıktır. **`ccr-webui-stack-machines` paketini private tut.** Bu imaj kişisel ve ticari olmayan kullanım içindir. İş akışı ilk yayında paketi uygulama içermeyen bir `visibility-check` etiketiyle oluşturur. GitHub paketin özel olduğunu doğrulamalı ve GHCR anonim erişimi reddetmelidir. Aksi halde yayın durur. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/d8532cf/LICENSE)
+CCR, WebUI, Speaches, Open Terminal ve Podman API aracısı herkese açıktır. **`ccr-webui-stack-orchestrator` paketini private tut.** Bu imaj kişisel ve ticari olmayan kullanım içindir. İş akışı ilk yayında paketi uygulama içermeyen bir `visibility-check` etiketiyle oluşturur. Özel yayın, GHCR üzerinden giriş yaparak paketi okuyabilmeli ve GHCR anonim erişimi reddetmelidir. Aksi halde yayın durur. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/d8532cf/LICENSE)
 
 Terminal araçlarını değiştirmek için `Dockerfile.terminal` dosyasını düzenle. `OPEN_TERMINAL_BASE_IMAGE` ve `DOTNET_SDK_PACKAGE` build argümanları, aynı isimli GitHub Actions repository variables ile de ayarlanabilir. Quadlet imaj referanslarında yayın etiketi kullanılır ve digest değiştiğinde Podman yeni imajı çeker. `sha-…` etiketi belirli bir yayına dönmek için kullanılabilir.
 
@@ -162,13 +162,13 @@ Sınırlar RAM ayırmaz. Eş zamanlı terminallerin toplamı sunucudaki belleği
 
 ## Kişisel Open Terminal’i etkinleştir
 
-GitHub Actions, Terminals yöneticisini [sabitlenmiş fork commit’inden](https://github.com/syntaxbender/terminals/tree/18fa41b) derler. İlk kurulumda `ccrstack` hesabıyla GHCR’ye giriş yap. Parola isteminde yalnızca `read:packages` izni olan GitHub personal access token (classic) kullan. Quadlet ve [Podman otomatik güncellemesi](https://docs.podman.io/en/v4.9.3/markdown/podman-auto-update.1.html) aynı kalıcı giriş dosyasını kullanır. Bu dosyayı Git’e ekleme veya konteynere bağlama. Token yenilendiğinde giriş komutunu tekrarla.
+Özel yayın iş akışı, Terminals yöneticisini [sabitlenmiş fork commit’inden](https://github.com/syntaxbender/terminals/tree/18fa41b) derler. Özel paketteki `sha-…` etiketi Terminals fork’unun tam commit kimliğini taşır. İlk kurulumda `ccrstack` hesabıyla GHCR’ye giriş yap. Parola isteminde yalnızca `read:packages` izni olan GitHub personal access token (classic) kullan. Quadlet ve [Podman otomatik güncellemesi](https://docs.podman.io/en/v4.9.3/markdown/podman-auto-update.1.html) aynı kalıcı giriş dosyasını kullanır. Bu dosyayı Git’e ekleme veya konteynere bağlama. Token yenilendiğinde giriş komutunu tekrarla.
 
 ```sh
 umask 077
 mkdir -p "$HOME/.config/containers"
 podman login --authfile "$HOME/.config/containers/ccr-ghcr.json" --username syntaxbender ghcr.io
-podman pull --authfile "$HOME/.config/containers/ccr-ghcr.json" ghcr.io/syntaxbender/ccr-webui-stack-machines:latest
+podman pull --authfile "$HOME/.config/containers/ccr-ghcr.json" ghcr.io/syntaxbender/ccr-webui-stack-orchestrator:latest
 ```
 
 Her çalışma alanı için ayrı bir köprü kurulur. Dış ağ varsayılan olarak kapalıdır. Paket indirmek gerekiyorsa `ccr-machines-api.container` için `OPEN_TERMINAL_OFFLINE=false` ayarla. Açık terminalleri durdurup birimleri yeniden yükle ve API servisini yeniden başlat. Bu seçenek tüm yeni terminaller için internet çıkışı sağlar. İç ağ ayarı ana makinedeki bütün servislere karşı bir güvenlik duvarı sağlamaz.

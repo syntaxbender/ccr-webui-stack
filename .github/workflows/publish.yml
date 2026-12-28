@@ -60,16 +60,6 @@ jobs:
           grep -q 'ccr-chat_webui-data:/app/backend/data:U' "$RUNNER_TEMP/units.txt"
           grep -Fq -- '--authfile=%h/.config/containers/ccr-ghcr.json' "$RUNNER_TEMP/units.txt"
           grep -Fq 'io.containers.autoupdate.authfile=%h/.config/containers/ccr-ghcr.json' "$RUNNER_TEMP/units.txt"
-      - name: Prepare private package without uploading Terminals
-        if: matrix.engine == 'podman' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/manager-auth.json"
-          trap 'rm -f "$REGISTRY_AUTH_FILE"' EXIT
-          printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          bash docker/check-private-manager.sh --init
       - name: Build images
         env:
           OPEN_TERMINAL_BASE_IMAGE: ${{ vars.OPEN_TERMINAL_BASE_IMAGE }}
@@ -146,16 +136,11 @@ jobs:
       - name: Publish commit images to GHCR
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "$GH_TOKEN" | "$ENGINE" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | "$ENGINE" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          if [[ "$ENGINE" == podman ]]; then
-            bash docker/check-private-manager.sh
-            podman tag localhost/ccr-machines:18fa41b ccr-build-machines
-            SERVICES="machines $SERVICES"
-          fi
           for service in $SERVICES; do
             image="$prefix-$service:sha-$GITHUB_SHA"
             "$ENGINE" tag "ccr-build-$service" "$image"
@@ -170,12 +155,9 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
       - name: Promote tested images to latest
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           main_sha=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
@@ -183,13 +165,9 @@ jobs:
             printf '%s\n' 'Main advanced. Skipping latest promotion for this commit.'
             exit 0
           fi
-          bash docker/check-private-manager.sh
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker pull "$prefix-machines:sha-$GITHUB_SHA"
-          docker run --rm --network none --entrypoint python -e HOME=/tmp \
-            "$prefix-machines:sha-$GITHUB_SHA" -m unittest discover -s /app/tests
-          for service in machines ccr webui speech terminal machines-api; do
+          for service in ccr webui speech terminal machines-api; do
             image="$prefix-$service"
             docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:sha-$GITHUB_SHA"
             docker buildx imagetools inspect --raw "$image:sha-$GITHUB_SHA" > "$RUNNER_TEMP/commit.json"
@@ -197,4 +175,3 @@ jobs:
             cmp "$RUNNER_TEMP/commit.json" "$RUNNER_TEMP/latest.json"
             echo "Verified $image:latest" >> "$GITHUB_STEP_SUMMARY"
           done
-          bash docker/check-private-manager.sh
