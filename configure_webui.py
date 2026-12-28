@@ -14,6 +14,7 @@ if not os.environ.get("WEBUI_SECRET_KEY") and not os.environ.get("WEBUI_JWT_SECR
     key_file = Path(os.environ.get("WEBUI_SECRET_KEY_FILE", ".webui_secret_key"))
     os.environ["WEBUI_SECRET_KEY"] = key_file.read_text().strip() if key_file.is_file() else secrets.token_urlsafe(32)
 
+from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
 from open_webui.models.models import ModelForm, Models
 from open_webui.models.users import Users
@@ -509,11 +510,11 @@ async def restrict_existing_access():
     for existing in await Models.get_all_models():
         if existing.id not in ids or existing.user_id != admin.id:
             continue
-        model = existing.model_dump()
-        if model.get("base_model_id") and model["base_model_id"] not in catalog:
+        if existing.base_model_id and existing.base_model_id not in catalog:
             continue
-        model["access_grants"] = restrict_grants(model.get("access_grants") or [])
-        await save_model(model, existing, admin.id, "Remove global CCR read access")
+        # WebUI keeps grants separate from model updates. Revoke just the
+        # legacy wildcard so concurrent changes to individual shares survive.
+        await AccessGrants.revoke_access("model", existing.id, "user", "*", "read")
 
     settings = await Config.get_many(IMAGE_CONNECTIONS_CONFIG_KEY, "user.permissions")
     for image in settings.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []:
