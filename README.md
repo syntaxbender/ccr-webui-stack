@@ -1,8 +1,8 @@
 # CCR ve Open WebUI özellik kılavuzu
 
-Bu depo CCR, Open WebUI ve Speaches CPU ses servisinin üç OCI imajını GitHub Actions ile üretir. Linux `amd64` üzerinde rootless Podman ve Quadlet ile çalıştırılır. **Dağıtım, kalıcı veri, ilk Docker geçişi ve sunucu ayarları** [kurulum kılavuzunda](DEPLOY.md) yer alır.
+Bu depo CCR, Open WebUI, Speaches, Open Terminal ve Machines API imajlarını GitHub Actions ile üretir. Linux `amd64` üzerinde rootless Podman ve Quadlet ile çalıştırılır. **Dağıtım, kalıcı veri, ilk Docker geçişi ve sunucu ayarları** [kurulum kılavuzunda](DEPLOY.md) yer alır.
 
-Open WebUI v0.13.5 yerel olarak [127.0.0.1:3090](http://127.0.0.1:3090/) adresinde çalışır. **GPT‑6.2 Sol** varsayılan sohbet modelidir. Model seçicide CCR kataloğundaki sekiz modelin düzenlenebilir önayarı yer alır. **Araştırma** ve **Çalışma Modu** GPT‑6.2 Sol’u farklı talimatlarla açar. Aşağıdaki menü adları İngilizce arayüzdeki adlardır.
+Open WebUI v0.14.3 yerel olarak [127.0.0.1:3090](http://127.0.0.1:3090/) adresinde çalışır. **GPT‑6.2 Sol** varsayılan sohbet modelidir. Model seçicide CCR kataloğundaki sekiz modelin düzenlenebilir önayarı yer alır. **Araştırma** ve **Çalışma Modu** GPT‑6.2 Sol’u farklı talimatlarla açar. Aşağıdaki menü adları İngilizce arayüzdeki adlardır.
 
 | Özellik | Bu kurulum | Nerden ayarlanır |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Open WebUI v0.13.5 yerel olarak [127.0.0.1:3090](http://127.0.0.1:3090/) adresin
 ## Sohbet modelleri, Effort ve araçlar
 
 - **Model controls → Reasoning effort** altında sekiz model ve iki çalışma modu için **Low, Medium, High, Extra High, Max** seçenekleri bulunur. **Default** model ayarını izler. Bu seçenekler Responses `reasoning.effort` alanına yazılır. Kullanıcı tercihi model başına saklanır. Eski Ultra tercihi Max’e taşınır. Araştırma ve çalışma talimatları **Workspace → Models → Edit** içinden değiştirilebilir. [OpenAI reasoning seçenekleri](https://developers.openai.com/api/docs/guides/deployment-checklist)
-- **Features** bir modelin hangi araçlara erişebildiğini, **Default Features** yeni sohbetlerdeki başlangıç durumunu, **Builtin Tools** hangi araç kategorilerinin modele sunulduğunu belirler. Tüm önayarlarda Web Search, Image, Video ve Code Interpreter sohbetin **+** menüsünde ayrı ayrı açılıp kapanır. Her önayarı yönetici panelinde ayrı ayrı düzenleyebilirsin.
+- **Features** bir modelin hangi araçlara erişebildiğini, **Default Features** yeni sohbetlerdeki başlangıç durumunu, **Builtin Tools** hangi araç kategorilerinin modele sunulduğunu belirler. Web Search, Image ve Code Interpreter sohbetin **+** menüsünde ayrı ayrı açılıp kapanır. Video ve otomasyonlar yönetici seçimine bağlıdır. Her önayarı yönetici panelinde ayrı ayrı düzenleyebilirsin.
 - CCR sağlayıcı adını `CodexAPI` olarak kaydet. WebUI, `/v1/models` kataloğundaki `CodexAPI/gpt-6.2-sol` gibi teknik kimlikleri doğrular. Seçicide yalnızca **GPT-6.2 Sol** gibi okunabilir model adları görünür. Her modele ayrı bir önayar atanır. Eski kurulumlar için [sağlayıcı adını değiştirme adımlarını](DEPLOY.md#codexapi) izle.
 - Yönetici yeni bir model eklenince aşağıdaki komutla kataloğu eşitleyebilir. Komut eksik önayarları ve araç varsayılanlarını ekler. Varsa özel model ayarlarını ve erişim izinlerini korur.
 
@@ -100,6 +100,7 @@ Yerel `secrets/machines.env` dosyasına rastgele bir `MACHINES_API_KEY` yaz. Mev
 
 ```sh
 mkdir -p secrets/machines/data/terminals secrets/machines/socket
+bash docker/build-machines.sh docker
 docker build -f Dockerfile.terminal -t local/ccr-open-terminal:dev .
 MACHINES_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" \
   docker compose -f compose.yaml -f compose.machines.yaml up -d --build webui machines
@@ -107,7 +108,7 @@ MACHINES_DOCKER_GID="$(stat -c %g /var/run/docker.sock)" \
 
 WebUI’de **Admin Settings → Integrations → Machines** altında `http://machines:3000` adresini Terminals bağlantısı olarak Bearer anahtarıyla ekle. `user` kapsamlı şablon için `local/ccr-open-terminal:dev`, `idle_timeout_minutes: 10`, `retention_period_minutes: 43200` ve `memory_limit: 2560Mi` kullan. Bağlantı erişimi varsayılan olarak yönetici hesaplarıyla sınırlıdır.
 
-Host Docker soketi yalnızca ağ arayüzü olmayan API aracısına bağlıdır. Orchestrator ona ayrı bir Unix soketiyle ulaşır. Aracı, işlemleri bu kurulumun konteynerleri ve seçili imajla sınırlar. Çalışma konteynerleri UID/GID `1000:1000` ile başlar. Kök dosya sistemi salt okunurdur ve Linux capability’leri kaldırılır. Varsayılan sınırlar 2 CPU, 2,5 GiB RAM ve 256 süreçtir. Tarayıcı, masaüstü ve ajan servisleri kapalıdır. Dış ağ erişimini kapatmak için çalışma ağını `OPEN_TERMINAL_OFFLINE=true` ile oluşturabilirsin. [Resmî Terminals kurulumu](https://github.com/open-webui/terminals#quick-start)
+Host Docker soketi yalnızca ağ arayüzü olmayan API aracısına bağlıdır. Orchestrator ona ayrı bir Unix soketiyle ulaşır. Aracı, işlemleri bu kurulumun konteynerleri ve seçili imajla sınırlar. Çalışma konteynerleri UID/GID `1000:1000` ile başlar. Kök dosya sistemi salt okunurdur ve Linux capability’leri kaldırılır. Varsayılan sınırlar 2 CPU, 2,5 GiB RAM ve 256 süreçtir. Tarayıcı, masaüstü ve ajan servisleri kapalıdır. Her çalışan terminalin kendi ağı vardır. İnternet çıkışı varsayılan olarak kapalıdır. Paket indirmek için `OPEN_TERMINAL_OFFLINE=false` ile API aracısını yeniden oluştur. Değişiklik öncesi açık terminalleri durdur. [Yükseltme ve izinler](DEPLOY.md#güvenlik-ayarları-ve-mevcut-kurulum) [Resmî Terminals kurulumu](https://github.com/open-webui/terminals#quick-start)
 
 ## Dikte, seslendirme ve standart sesli sohbet
 

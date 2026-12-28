@@ -2,12 +2,12 @@
 
 ## İmajlar ve veri hacimleri
 
-| Servis | GHCR imajı | Kalıcı hacim ve konteyner yolu |
+| Servis | İmaj | Kalıcı hacim ve konteyner yolu |
 | --- | --- | --- |
 | CCR | `ghcr.io/syntaxbender/ccr-webui-stack-ccr:latest` | `ccr-data` → `/data` |
 | Open WebUI | `ghcr.io/syntaxbender/ccr-webui-stack-webui:latest` | `ccr-chat_webui-data` → `/app/backend/data` |
 | Speaches CPU | `ghcr.io/syntaxbender/ccr-webui-stack-speech:latest` | `ccr-speech-data` → `/home/ubuntu/.cache/huggingface/hub` |
-| Terminals yöneticisi | `ghcr.io/open-webui/terminals:0.5.2` | `~/containers/ccrstack/machines` → `/app/data` |
+| Terminals yöneticisi | `localhost/ccr-machines:18fa41b` | `~/containers/ccrstack/machines` → `/app/data` |
 | Podman API aracısı | `ghcr.io/syntaxbender/ccr-webui-stack-machines-api:latest` | Kullanıcı runtime soketi ve çalışma dizinleri |
 | İsteğe bağlı Open Terminal | `ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest` | Kullanıcının ayrı proje dizini → `/home/user` |
 
@@ -29,7 +29,7 @@ docker run --rm --network none --entrypoint node \
   -v "$PWD/tests:/tests:ro" local/ccr-router:fork /tests/ccr_image_edits.cjs
 ```
 
-Yeni GHCR paketleri ilk yayında private açılır. **`ccr-webui-stack-terminal`** ve **`ccr-webui-stack-machines-api`** için **Package settings → Change visibility → Public** ayarını yap. Public olduktan sonra sunucu anonim çekebilir. Terminals yöneticisi upstream GHCR imajından gelir ve kendi lisansına tabidir. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/v0.5.2/LICENSE)
+Yeni GHCR paketleri ilk yayında private açılır. **`ccr-webui-stack-terminal`** ve **`ccr-webui-stack-machines-api`** için **Package settings → Change visibility → Public** ayarını yap. Public olduktan sonra sunucu anonim çekebilir. Terminals yöneticisi kişisel kullanım için hedef makinede derlenir. CI bu imajı sadece testte kullanır. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) · [Terminals lisansı](https://github.com/open-webui/terminals/blob/d8532cf/LICENSE)
 
 Terminal araçlarını değiştirmek için `Dockerfile.terminal` dosyasını düzenle. `OPEN_TERMINAL_BASE_IMAGE` ve `DOTNET_SDK_PACKAGE` build argümanları, aynı isimli GitHub Actions repository variables ile de ayarlanabilir. Quadlet imaj referanslarında yayın etiketi kullanılır ve digest değiştiğinde Podman yeni imajı çeker. `sha-…` etiketi belirli bir yayına dönmek için kullanılabilir.
 
@@ -70,7 +70,7 @@ Gereksinimler Linux `amd64`, cgroup v2, Quadlet destekli Podman 5.x ve rootless 
 sudo loginctl enable-linger ccrstack
 ```
 
-Kalan komutları servis hesabının oturumunda yürüt. `ccr.env`, `webui.env` ve `speech.env` dosyaları servise özgü ayarları taşır. Bu üç dosya boşken varsayılanlar kullanılır. CCR istemci anahtarı `ccr-client.env` üzerinden WebUI’ye verilir. Bu dosyaları sunucuda oluştur. Arama, görsel ve ses ayarları [özellik kılavuzunda](README.md#docker-üzerinden-yönetilen-ayarlar) listelenir.
+Kalan komutları servis hesabının oturumunda yürüt. `ccr.env`, `webui.env` ve `speech.env` dosyaları servise özgü ayarları taşır. CCR için yönetim anahtarı zorunludur. WebUI ve Speaches ayarları boşken varsayılanlar kullanılır. CCR istemci anahtarı `ccr-client.env` üzerinden WebUI’ye verilir. Bu dosyaları sunucuda oluştur. Arama, görsel ve ses ayarları [özellik kılavuzunda](README.md#docker-üzerinden-yönetilen-ayarlar) listelenir.
 
 Temiz bir kurulumda üç boş hacmi bir kez oluştur. Docker’dan taşıdıysan içe aktardığın hacimleri kullan. Mevcut bir Podman kurulumunda aynı hacim adlarının bulunduğunu `podman volume ls` ile kontrol et.
 
@@ -91,6 +91,8 @@ chmod 600 "$HOME/.config/ccr-webui-stack/"*.env
 ```
 
 `quadlet-services` ile dağıtım yapıyorsan `quadlet-containers/ccrstack` ağacını mevcut rollout yöntemiyle yükle. Bu ağaç `ccr-router.env`, `ccr-webui.env` ve `ccr-speech.env` dosyalarını `~/.config/containers/systemd` altında bekler. Bu kurulumda `CCR_CLIENT_KEY`, `ccr-webui.env` içine yazılır. Aşağıdaki yükleme komutları bu reponun tek başına kullanıldığı kurulum içindir.
+
+CCR’nin yönetim anahtarını ilk çalıştırmadan önce parola yöneticinde oluştur. En az 32 rastgele bayt kullan. `ccr.env` dosyasına `CCR_WEB_AUTH_TOKEN` adıyla kaydet. Rollout arşivindeki eşdeğer dosya `ccr-router.env`. Yerel Docker’da aynı dosyayı CCR’yi oluştururken `--env-file` ile ver. Anahtar yoksa veya 32 karakterden kısaysa CCR başlamaz. Daha önce loglara çıkmış bir değeri tekrar kullanma. Eski loglar ve dış reverse proxy kayıtları ayrıca korunmalı. Yönetim URL’si tarayıcı geçmişinde kalabilir.
 
 Quadlet tanımlarını yükle ve önce CCR’yi başlat. Taşınan hacimler mevcut ayarları getirir.
 
@@ -123,7 +125,48 @@ podman exec ccr-webui sh -ec 'python - --browser-features < /opt/ccr-webui/confi
 
 Anahtarı yenilediğinde `ccr-client.env` içindeki değeri değiştir ve `systemctl --user restart ccr-webui.service` çalıştır. Açılışta WebUI, CCR adresine bağlı sohbet ve görsel bağlantılarındaki anahtarı günceller.
 
+## Güvenlik ayarları ve mevcut kurulum
+
+1. WebUI’yi durdurup verilerini yedekle. 0.14.3 veritabanı şemasını güncelleyebilir. Yeni WebUI, UID ve GID 1000 ile çalışır. Quadlet sadece WebUI'nin adlandırılmış hacminde `:U` kullanarak sahipliği eşler. İlk çalıştırma dosya sayısına göre uzayabilir. Docker’da önceki root kullanıcısına ait hacmi aşağıdaki komutla bir defa hazırla. Hacim adını önceden doğrula.
+2. CCR yönetim anahtarını ve Terminals imajını hazırla. Önceki ortak ağa bağlı çalışan terminalleri eski yönetici üzerinden durdur. Kullanıcıların proje dizinlerini koru. Terminals ile Machines API’yi aynı sürüm grubuyla güncelle.
+3. Yeni modeller ve görsel bağlantısı varsayılan olarak özeldir. Bir gruba sohbet açmak için hem gizli temel modeli hem önayarı paylaş. Görsel bağlantısı ve terminal şablonu için ayrı izin ver. Kurulum otomasyon, video ve çalışma alanı yetkilerini tüm kullanıcılara açmaz.
+4. Mevcut roller otomatik değiştirilmez. Önceki sürümün verdiği genel okuma iznini kaldırmak için aşağıdaki isteğe bağlı komutu kullan. Katalogdaki yöneticiye ait modelleri, önayarları ve CCR görsel bağlantısını kapsar. Tekil kullanıcı ve grup paylaşımları korunur. Tüm kullanıcıların varsayılan video, otomasyon, model, bilgi tabanı ve prompt yönetimi izinleri kapanır.
+
+Docker’ın **durdurulmuş** WebUI hacmi için tek seferlik sahiplik güncellemesi
+
+```sh
+docker volume inspect ccr-chat_webui-data >/dev/null &&
+docker run --rm --network none --user 0:0 --entrypoint sh \
+  -v ccr-chat_webui-data:/data local/ccr-webui:0.14.3 \
+  -ec 'chown -hR 1000:1000 /data && chmod 0700 /data'
+```
+
+İsteğe bağlı yetki daraltma komutu
+
+```sh
+podman exec ccr-webui sh -ec 'python - --restrict-existing-access < /opt/ccr-webui/configure_webui.py'
+```
+
+**Gizli değerler.** WebUI, `CCR_CLIENT_KEY` değerini sohbet ve görsel bağlantılarında kalıcı olarak saklar. SQLite ve yedeklerini şifreli diskte, yalnızca servis hesabının okuyabileceği şekilde tut. İstemci anahtarını WebUI’ye özel oluştur ve CCR’de kullanım sınırı tanımla. Yönetim anahtarını bu amaçla kullanma.
+
+| Servis | Bellek üst sınırı | CPU üst sınırı | Süreç sınırı |
+| --- | --- | --- | --- |
+| WebUI | 3 GiB | 2 | 512 |
+| CCR (Quadlet) | 1536 MiB | 1,5 | 256 |
+| Speaches | 2 GiB | 2 | 256 |
+| Terminals | 512 MiB | 1 | 128 |
+| Machines API | 256 MiB | 0,5 | 64 |
+| Her çalışan terminal | 2560 MiB | 2 | 256 |
+
+Sınırlar RAM ayırmaz. Eş zamanlı terminallerin toplamı sunucudaki belleği aşabilir. Quadlet için systemd drop-in dosyasında `MemoryMax`, `CPUQuota` ve `TasksMax` değerlerini değiştir. Docker’da Compose içindeki `*_MEMORY` ve `*_CPUS` değişkenlerini kullan. Ayrı yönetilen Docker CCR için eşdeğer sınırlar `--memory=1536m --cpus=1.5 --pids-limit=256`.
+
 ## Kişisel Open Terminal’i etkinleştir
+
+Terminals yöneticisini [sabitlenmiş fork commit’inden](https://github.com/syntaxbender/terminals/tree/18fa41b) oluştur. Bu adımı Quadlet kurulumundan ve sonraki Terminals sürüm değişikliklerinden önce, sunucuda stack reposundan çalıştır. Her çalışma alanı için ayrı bir köprü kurulur. Dış ağ varsayılan olarak kapalıdır. Paket indirmek gerekiyorsa `ccr-machines-api.container` için `OPEN_TERMINAL_OFFLINE=false` ayarla. Açık terminalleri durdurup birimleri yeniden yükle ve API servisini yeniden başlat. Bu seçenek tüm yeni terminaller için internet çıkışı sağlar. İç ağ ayarı ana makinedeki bütün servislere karşı bir güvenlik duvarı sağlamaz.
+
+```sh
+bash docker/build-machines.sh podman
+```
 
 Komutları diğer servislerin de sahibi olan linger kullanıcısı `ccrstack` oturumunda yürüt. Terminals anahtarını sunucuda bir kez üret ve sonraki dağıtımlarda aynı dosyayı koru. Quadlet birimleri bu dosya oluşturulduğunda etkinleşir.
 
@@ -144,7 +187,7 @@ systemctl --user start ccr-machines.service
 
 WebUI’de **Admin Settings → Integrations → Machines** altında bir **Terminals** bağlantısı ekle. URL `http://ccr-machines:3000`, kimlik doğrulama **Bearer**, anahtar `ccr-machines.env` içindeki değerdir. Bağlantıyı kullanacak hesaplara veya gruplara erişim ver. Yeni makine şablonunda **User** kapsamını ve `ghcr.io/syntaxbender/ccr-webui-stack-terminal:latest` imajını seç. Servis varsayılanları **2 CPU**, **2,5 GiB RAM**, **10 dakika idle** ve **30 gün dosya saklama** uygular. Saklama süresi son makine kullanımına göre hesaplanır. [Terminals şablonları](https://github.com/open-webui/terminals#templates)
 
-Podman soketi yalnızca ağsız `ccr-machines-api` birimine bağlanır. WebUI, CCR, Speech, Terminals ve çalışma konteynerleri ham Podman soketini almaz. Aracı izin verilen GHCR worker imajını çekebilir ve yalnızca terminal konteynerlerini yönetebilir. Podman’ın soket için önerdiği `SecurityLabelDisable` yalnızca aracıya uygulanır. Worker’ların `/home/user` dizini, rootless `keep-id` ile servis kullanıcısının dosya sahipliğine eşlenir. [Podman soket güvenliği](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html#security) · [Podman kullanıcı eşlemesi](https://docs.podman.io/en/latest/markdown/podman-run.1.html#userns-mode)
+Motor soketini salt okunur bağlamak, API işlemlerini salt okunur yapmaz. Aracı sürecin ele geçirilmesi aynı Podman hesabının bütün kaynaklarını etkileyebilir. Podman soketi yalnızca ağsız `ccr-machines-api` birimine bağlanır. WebUI, CCR, Speech, Terminals ve çalışma konteynerleri ham Podman soketini almaz. Aracı izin verilen GHCR worker imajını çekebilir ve yalnızca terminal konteynerlerini yönetebilir. Podman’ın soket için önerdiği `SecurityLabelDisable` yalnızca aracıya uygulanır. Worker’ların `/home/user` dizini, rootless `keep-id` ile servis kullanıcısının dosya sahipliğine eşlenir. [Podman soket güvenliği](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html#security) · [Podman kullanıcı eşlemesi](https://docs.podman.io/en/latest/markdown/podman-run.1.html#userns-mode)
 
 `ccr-machines.env`, CCR istemci anahtarı, uygulama `.env` dosyaları, Codex oturumu ve veri yedekleri sunucuda kalır. Bunları Quadlet reposuna, container build bağlamına veya GHCR’ye koyma.
 
