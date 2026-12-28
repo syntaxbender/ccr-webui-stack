@@ -2,7 +2,13 @@ name: ccr-chat
 
 services:
   webui:
-    image: local/ccr-webui:0.13.5
+    image: local/ccr-webui:0.14.3
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${WEBUI_MEMORY:-3g}
+    cpus: ${WEBUI_CPUS:-2}
+    pids_limit: 512
     build:
       context: .
       dockerfile: Dockerfile.webui
@@ -33,6 +39,9 @@ services:
 
   ccr-speech:
     image: local/ccr-speech:0.9.0-rc.3
+    mem_limit: ${SPEECH_MEMORY:-2g}
+    cpus: ${SPEECH_CPUS:-2}
+    pids_limit: 256
     build:
       context: .
       dockerfile: Dockerfile.speech

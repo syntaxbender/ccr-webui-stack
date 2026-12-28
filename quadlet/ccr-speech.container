@@ -15,6 +15,9 @@ Notify=healthy
 StopTimeout=30
 
 [Service]
+MemoryMax=2G
+CPUQuota=200%
+TasksMax=256
 ExecStartPre=/usr/bin/podman volume exists ccr-speech-data
 Restart=always
 RestartSec=5

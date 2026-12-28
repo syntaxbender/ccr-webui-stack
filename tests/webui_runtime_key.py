@@ -50,6 +50,7 @@ class CatalogSync(unittest.IsolatedAsyncioTestCase):
         changed = {call.args[0]: call.args[1] for call in update.await_args_list}
         self.assertEqual(created[new].access_grants, [])
         self.assertTrue(created[new].meta.hidden)
+        self.assertEqual(created["ccr-gpt-6-luna"].access_grants, [])
         self.assertEqual(created["ccr-gpt-6-luna"].name, "GPT-6 Luna")
         self.assertEqual(set(changed), {webui.MODEL_ID, *webui.PRESETS})
         for form in changed.values():
@@ -58,6 +59,26 @@ class CatalogSync(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(form.params.system.startswith("Keep this"))
             self.assertEqual(form.access_grants, [])
         upsert.assert_awaited_once_with({"ui.default_models": "ccr-gpt-6.2-sol"})
+
+    def test_restrict_existing_grants_keeps_explicit_shares(self):
+        share = {"principal_type": "group", "principal_id": "team", "permission": "read"}
+        public = {"principal_type": "user", "principal_id": "*", "permission": "read"}
+        self.assertEqual(webui.restrict_grants([share, public]), [share])
+
+    async def test_browser_setup_does_not_grant_features_to_all_users(self):
+        with (
+            patch.dict(os.environ, {"CCR_CLIENT_KEY": "fixture"}),
+            patch.object(webui.Users, "get_super_admin_user", AsyncMock(return_value=AsyncMock(id="admin"))),
+            patch.object(webui, "configure_catalog", AsyncMock()),
+            patch.object(webui.Config, "get", AsyncMock(return_value=None)),
+            patch.object(webui.Config, "upsert", AsyncMock()) as upsert,
+        ):
+            await webui.configure(browser_features=True)
+        changes = upsert.await_args.args[0]
+        self.assertNotIn("user.permissions", changes)
+        self.assertNotIn("automations.enable", changes)
+        self.assertNotIn("subagents.enable", changes)
+        self.assertEqual(changes[webui.IMAGE_CONNECTIONS_CONFIG_KEY][0]["config"]["access_grants"], [])
 
     def test_unrelated_provider_cannot_be_rebound(self):
         with self.assertRaisesRegex(SystemExit, "another provider"):

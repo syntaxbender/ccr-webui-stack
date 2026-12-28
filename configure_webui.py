@@ -21,7 +21,6 @@ from open_webui.utils.images.connections import (
     IMAGE_CONNECTIONS_CONFIG_KEY,
     IMAGE_EDIT_DEFAULT_MODEL_CONFIG_KEY,
     IMAGE_GENERATION_DEFAULT_MODEL_CONFIG_KEY,
-    PUBLIC_ACCESS_GRANTS,
     normalize_image_connection,
 )
 from open_webui.utils.videos.connections import (
@@ -34,7 +33,7 @@ MODEL_ID = "ccr-gpt-6.2-sol"
 CODEX_PREFIX = "CodexAPI/"
 LEGACY_CODEX_PREFIX = "Codex API/"
 BASE_MODEL = CODEX_PREFIX + "gpt-6.2-sol"
-DEFAULT_FEATURES = ["web_search", "image_generation", "video_generation", "code_interpreter"]
+DEFAULT_FEATURES = ["web_search", "image_generation", "code_interpreter"]
 PYODIDE_IMAGE_OUTPUT = (
     "Browser Python image output: display_file accepts uploaded file IDs and terminal paths. Files under "
     "/mnt/uploads/ belong to the Pyodide file browser. To show a PNG created there in the chat, use execute_code "
@@ -246,7 +245,7 @@ async def configure_catalog(key, admin_id):
         if source and source.base_model_id is not None:
             raise SystemExit(f"The catalog entry {base_id!r} conflicts with a workspace alias.")
         base = source.model_dump() if source else {
-            "id": base_id, "name": base_id, "meta": {}, "params": {}, "access_grants": PUBLIC_ACCESS_GRANTS,
+            "id": base_id, "name": base_id, "meta": {}, "params": {}, "access_grants": [],
         }
         base["id"] = base_id
         if base["name"] in (base_id, legacy_base_id(base_id)):
@@ -260,9 +259,6 @@ async def configure_catalog(key, admin_id):
         previous = await Models.get_model_by_id(preset_id)
         if previous:
             preset = existing_preset(previous, base_id)
-            if preset_id == MODEL_ID and "defaultFeatureIds" not in preset["meta"] and not preset["access_grants"]:
-                # The original shared Sol preset predated explicit access grants.
-                preset["access_grants"] = base["access_grants"]
         else:
             preset = deepcopy({field: base[field] for field in ("name", "meta", "params", "access_grants")})
             preset.update(id=preset_id, base_model_id=base_id)
@@ -440,7 +436,7 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
         existing = await Models.get_model_by_id(MODEL_ID)
         model = existing_preset(existing, BASE_MODEL) if existing else {
             "id": MODEL_ID, "base_model_id": BASE_MODEL, "name": "GPT-6.2 Sol", "params": {}, "meta": {},
-            "access_grants": PUBLIC_ACCESS_GRANTS,
+            "access_grants": [],
         }
         add_effort_control(model, EFFORTS)
         if model["meta"].get("capabilities") is None:
@@ -465,7 +461,7 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
                 "model_ids": [IMAGE_MODEL],
                 "size": "auto",
                 "capabilities": {"image_generation": True, "image_edit": ccr_edit},
-                "access_grants": PUBLIC_ACCESS_GRANTS,
+                "access_grants": [],
             },
         }))
         if ccr_edit:
@@ -485,21 +481,50 @@ async def configure(enable_video=False, enable_web_search=False, browser_feature
     if browser_features:
         updates.update({
             IMAGE_EDIT_ENABLED: True,
-            "automations.enable": True,
-            "subagents.enable": True,
             "chat.tool_permissions.enable": True,
         })
         if not await Config.get("audio.tts.engine"):
             updates.update(tts_settings())
-        permissions = await Config.get("user.permissions") or {}
-        permissions.setdefault("features", {}).update(video_generation=True, automations=True)
-        permissions.setdefault("workspace", {}).update(models=True, knowledge=True, prompts=True)
-        updates["user.permissions"] = permissions
     if await Config.get("ui.default_models") in (None, "", BASE_MODEL):
         updates["ui.default_models"] = MODEL_ID
     await Config.upsert(updates)
     target = "the CCR catalog" if browser_features else "the GPT-6.2 Sol effort control"
     print(f"Configured {target} and the CCR image connection.")
+
+
+def restrict_grants(grants):
+    # Remove the previous installer's public read grant. Preserve explicit shares.
+    return [grant for grant in grants if not (
+        grant.get("principal_type") == "user" and grant.get("principal_id") == "*"
+        and grant.get("permission") == "read"
+    )]
+
+
+async def restrict_existing_access():
+    admin = await Users.get_super_admin_user()
+    if not admin:
+        raise SystemExit("Create the Open WebUI administrator first.")
+    catalog = await read_catalog(runtime_key())
+    ids = set(catalog) | {catalog_preset_id(model) for model in catalog} | set(PRESETS)
+    for existing in await Models.get_all_models():
+        if existing.id not in ids or existing.user_id != admin.id:
+            continue
+        model = existing.model_dump()
+        if model.get("base_model_id") and model["base_model_id"] not in catalog:
+            continue
+        model["access_grants"] = restrict_grants(model.get("access_grants") or [])
+        await save_model(model, existing, admin.id, "Remove global CCR read access")
+
+    settings = await Config.get_many(IMAGE_CONNECTIONS_CONFIG_KEY, "user.permissions")
+    for image in settings.get(IMAGE_CONNECTIONS_CONFIG_KEY) or []:
+        if image.get("id") == IMAGE_CONNECTION_ID and image.get("url", "").rstrip("/") == CHAT_API_URL:
+            config = image.setdefault("config", {})
+            config["access_grants"] = restrict_grants(config.get("access_grants") or [])
+    permissions = settings.get("user.permissions")
+    if permissions:
+        permissions.setdefault("features", {}).update(video_generation=False, automations=False)
+        permissions.setdefault("workspace", {}).update(models=False, knowledge=False, prompts=False)
+    await Config.upsert({key: value for key, value in settings.items() if value is not None})
 
 
 async def sync_catalog():
@@ -513,12 +538,14 @@ async def sync_catalog():
 if __name__ == "__main__":
     if "--sync-runtime-key" in sys.argv:
         asyncio.run(sync_runtime_key())
+    elif "--restrict-existing-access" in sys.argv:
+        asyncio.run(restrict_existing_access())
     elif "--sync-catalog" in sys.argv:
         asyncio.run(sync_catalog())
     else:
         browser_features = "--browser-features" in sys.argv
         asyncio.run(configure(
-            enable_video=browser_features or "--video" in sys.argv,
+            enable_video="--video" in sys.argv,
             enable_web_search=browser_features or "--web-search" in sys.argv,
             browser_features=browser_features,
         ))
